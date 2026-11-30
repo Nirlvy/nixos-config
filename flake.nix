@@ -46,5 +46,17 @@
       debug = true;
       systems = [ "x86_64-linux" ];
       imports = [ ./hosts ];
+      perSystem =
+        { system, ... }:
+        {
+          packages.wps-office-mui-zh-cn =
+            let
+              pkgs = import inputs.nixpkgs {
+                inherit system;
+                config.allowUnfreePredicate = pkg: inputs.nixpkgs.lib.getName pkg == "wps-office-mui-zh-cn";
+              };
+            in
+            pkgs.callPackage ./pkgs/wps-office-mui-zh-cn { };
+        };
     };
 }

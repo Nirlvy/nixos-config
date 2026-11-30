@@ -65,33 +65,38 @@ _: final: prev: {
     '';
   };
 
-  wpsoffice = prev.wpsoffice.overrideAttrs (o: {
-    nativeBuildInputs = o.nativeBuildInputs or [ ] ++ [
-      prev.zstd
-      prev.makeWrapper
-    ];
-    # if want to include system fonts, add this line
-    # <dir>/run/current-system/sw/share/X11/fonts</dir>
-    postInstall = ''
-      mkdir -p $out/opt/kingsoft/wps-office/office6/mui/zh_CN
-      tar -I zstd -xf ${../pkgs/resources/wps-office-mui-zh-cn.tar.zst} -C $out/opt/kingsoft/wps-office/office6/mui/zh_CN
-      fontConfig="$out/share/wps-fontconfig.conf"
-      cat > "$fontConfig" <<EOF
-      <?xml version="1.0"?>
-      <!DOCTYPE fontconfig SYSTEM "fonts.dtd">
-      <fontconfig>
-      <dir>${prev.vista-fonts-chs}/share/fonts</dir>
-      <dir>${prev.callPackage ../pkgs/ttf-wps-fonts { }}/share/fonts</dir>
-      <cachedir>$out/share/wps-fontconfig-cache</cachedir>
-      </fontconfig>
-      EOF
-      for prog in $out/bin/*; do
-        if [ -x "$prog" ]; then
-          wrapProgram "$prog" \
-            --set FONTCONFIG_FILE "$fontConfig" \
-            --set FONTCONFIG_PATH "$out/share/wps-fontconfig-cache"
-        fi
-      done
-    '';
-  });
+  wpsoffice = prev.wpsoffice.overrideAttrs (
+    o:
+    let
+      mui = final.wps-office-mui-zh-cn;
+    in
+    assert prev.lib.assertMsg (o.version == mui.version) "WPS Office and zh_CN MUI versions must match";
+    {
+      nativeBuildInputs = (o.nativeBuildInputs or [ ]) ++ [ prev.makeWrapper ];
+      # if want to include system fonts, add this line
+      # <dir>/run/current-system/sw/share/X11/fonts</dir>
+      postInstall = (o.postInstall or "") + ''
+        muiDir="$out/opt/kingsoft/wps-office/office6/mui"
+        mkdir -p "$muiDir/zh_CN"
+        cp -R "${mui}/share/wps-office/mui/zh_CN/." "$muiDir/zh_CN/"
+        fontConfig="$out/share/wps-fontconfig.conf"
+        cat > "$fontConfig" <<EOF
+        <?xml version="1.0"?>
+        <!DOCTYPE fontconfig SYSTEM "fonts.dtd">
+        <fontconfig>
+        <dir>${prev.vista-fonts-chs}/share/fonts</dir>
+        <dir>${prev.callPackage ../pkgs/ttf-wps-fonts { }}/share/fonts</dir>
+        <cachedir>$out/share/wps-fontconfig-cache</cachedir>
+        </fontconfig>
+        EOF
+        for prog in $out/bin/*; do
+          if [ -x "$prog" ]; then
+            wrapProgram "$prog" \
+              --set FONTCONFIG_FILE "$fontConfig" \
+              --set FONTCONFIG_PATH "$out/share/wps-fontconfig-cache"
+          fi
+        done
+      '';
+    }
+  );
 }
