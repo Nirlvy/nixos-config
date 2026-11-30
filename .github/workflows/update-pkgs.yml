@@ -22,11 +22,11 @@ concurrency:
 
 jobs:
   update:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 180
+    timeout-minutes: 90
     permissions:
-      contents: write
-      pull-requests: write
+      contents: read
     steps:
       - name: Check PR automation credentials
         env:
@@ -38,6 +38,8 @@ jobs:
           fi
 
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - uses: cachix/install-nix-action@v32
         with:
@@ -45,13 +47,11 @@ jobs:
             extra-substituters = https://nirlvy.cachix.org https://niri.cachix.org
             extra-trusted-public-keys = nirlvy.cachix.org-1:dOdsWPG0r4JuqWy+p150yPiVrC28tELUZUdkXobrKZM= niri.cachix.org-1:Wv0OmO7PsuocRKzfDoJ3mulSl7Z6oezYhGhR+3W2964=
 
+      - name: Check update script
+        run: python3 -m unittest discover -s scripts -p 'test_*.py'
+
       - name: Update package sources
         run: python3 scripts/update-pkgs.py --no-flake-update
-
-      - name: Verify the configuration still evaluates and builds
-        run: |
-          nix build --no-link \
-            .#nixosConfigurations.Runtime.config.system.build.toplevel
 
       - name: Open or update the pull request
         uses: peter-evans/create-pull-request@v8
@@ -65,8 +65,7 @@ jobs:
             Automated by `.github/workflows/update-pkgs.yml`
             (`scripts/update-pkgs.py`).
 
-            The full system closure was built successfully in this run, so the
-            bump is at least buildable. Mergify will merge this PR after the
-            cache-build check passes against the latest main branch.
+            The cache-build check builds the full Runtime closure against the
+            current base before Mergify can merge this PR.
           delete-branch: true
           labels: automated

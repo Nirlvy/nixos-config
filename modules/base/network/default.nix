@@ -1,4 +1,4 @@
-{ lib, pkgs, ... }:
+{ pkgs, ... }:
 {
   imports = [
     ./proxy/clash-verge-rev.nix
@@ -15,6 +15,4 @@
     curl
     aria2
   ];
-
-  networking.firewall.enable = lib.mkDefault false;
 }
