@@ -156,17 +156,23 @@ def bump_revision(
     path = REPO / filename
     changed: list[str] = []
 
+    original = path.read_text()
     sha = github_head_sha(owner, repo)
-    if sha and patch(path, r'(rev = ")[^"]+(")', rf"\g<1>{sha}\g<2>", dry=dry):
-        changed.append(f"{package} rev -> {sha[:8]}")
-
-    new_hash = probe_hash(package, path, hash_field)
-    if new_hash is None:
-        sys.stderr.write(f"warning: {package}: no hash reported, skipping\n")
+    accept = False
+    try:
+        if sha and patch(path, r'(rev = ")[^"]+(")', rf"\g<1>{sha}\g<2>", dry=False):
+            changed.append(f"{package} rev -> {sha[:8]}")
+        new_hash = probe_hash(package, path, hash_field)
+        if new_hash is None:
+            sys.stderr.write(f"warning: {package}: no hash reported, keeping previous pins\n")
+            return []
+        if set_field(path, hash_field, new_hash, dry=False):
+            changed.append(f"{package} {hash_field} -> {new_hash[:24]}...")
+        accept = True
         return changed
-    if set_field(path, hash_field, new_hash, dry=dry):
-        changed.append(f"{package} {hash_field} -> {new_hash[:24]}...")
-    return changed
+    finally:
+        if (dry or not accept) and path.read_text() != original:
+            path.write_text(original)
 
 
 # ---------------------------------------------------------------------------
@@ -216,18 +222,23 @@ def update_maple(*, dry: bool) -> list[str]:
     old = re.search(r'version = "([^"]+)"', original).group(1)
     new = github_latest_tag("SpaceTimee", "Fusion-JetBrainsMapleMono") or old
     changed = []
-    if new != old:
-        # Probe against the new release in both normal and dry-run modes.
-        set_field(path, "version", new, dry=False)
-        changed.append(f"jetbrains-maple-mono {old} -> {new}")
+    accept = False
     try:
+        if new != old:
+            set_field(path, "version", new, dry=False)
+            changed.append(f"jetbrains-maple-mono {old} -> {new}")
         new_hash = probe_hash("jetbrains-maple-mono", path, "XX-XX-XX-XX")
+        if new_hash is None:
+            sys.stderr.write("warning: maple: no hash reported, keeping previous pins\n")
+            return []
+        if set_field(path, "XX-XX-XX-XX", new_hash, dry=False):
+            changed.append("jetbrains-maple-mono[XX-XX-XX-XX]")
+        accept = True
+        return changed
     finally:
-        if dry:
+        if (dry or not accept) and path.read_text() != original:
             path.write_text(original)
-    if new_hash and set_field(path, "XX-XX-XX-XX", new_hash, dry=dry):
-        changed.append("jetbrains-maple-mono[XX-XX-XX-XX]")
-    return changed
+
 
 
 REVISION_PACKAGES = {

@@ -11,6 +11,7 @@ on:
     paths:
       - "flake.nix"
       - "flake.lock"
+      - "ci/**"
       - "overlays/**"
       - "pkgs/**"
       - "home/desktop/wm-modules/noctalia.nix"
@@ -31,10 +32,32 @@ jobs:
     timeout-minutes: 360
     permissions:
       contents: read
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v7
         with:
+          fetch-depth: 2
           persist-credentials: false
+
+      - name: Decide whether binary cache targets need rebuilding
+        id: scope
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          # On a PR, HEAD is GitHub's test merge and its first parent is the base.
+          # If that parent is unavailable, build rather than skip.
+          build=true
+          if [[ "$EVENT" == pull_request ]] && git rev-parse --verify HEAD^1 >/dev/null 2>&1; then
+            if git diff --quiet HEAD^1 HEAD -- \
+              flake.nix flake.lock ci/ overlays/ pkgs/ \
+              home/desktop/wm-modules/noctalia.nix home/desktop/wm-modules/noctalia/ \
+              .github/workflows/cache.yml; then
+              build=false
+            fi
+          fi
+          echo "build=$build" >> "$GITHUB_OUTPUT"
 
       - uses: cachix/install-nix-action@v32
         with:
@@ -42,94 +65,58 @@ jobs:
             extra-substituters = https://nirlvy.cachix.org https://niri.cachix.org https://cache.nixos-cuda.org
             extra-trusted-public-keys = nirlvy.cachix.org-1:dOdsWPG0r4JuqWy+p150yPiVrC28tELUZUdkXobrKZM= niri.cachix.org-1:Wv0OmO7PsuocRKzfDoJ3mulSl7Z6oezYhGhR+3W2964= cache.nixos-cuda.org:74DUi4Ye579gUqzH4ziL9IyiJBlDpMRn9MBN8oNan9M=
 
-      - uses: cachix/cachix-action@v17
-        with:
-          name: nirlvy
-          # Upload explicitly below so an upload failure fails the check,
-          # without also uploading the same outputs via the daemon/post hook.
-          skipPush: true
+      - name: Evaluate Runtime system closure
+        run: nix eval --no-write-lock-file --raw .#nixosConfigurations.Runtime.config.system.build.toplevel.drvPath
 
-      - name: Build and push flake packages
-        env:
-          CACHIX_AUTH_TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN }}
+      - name: Build the Runtime closure for automated package updates
+        if: >-
+          github.event_name == 'pull_request' &&
+          github.event.pull_request.head.repo.full_name == github.repository &&
+          github.event.pull_request.head.ref == 'chore/update-pkgs'
+        run: nix build --no-write-lock-file --no-link .#nixosConfigurations.Runtime.config.system.build.toplevel
+
+      - name: Build binary cache targets
+        if: steps.scope.outputs.build == 'true'
         run: |
-          set -euo pipefail
-
-          # Fork and Dependabot PRs have no repository secrets. They still
-          # build using the public caches; trusted runs also publish outputs.
-          if [ "$GITHUB_EVENT_NAME" != pull_request ] && [ -z "$CACHIX_AUTH_TOKEN" ]; then
-            echo "::error::CACHIX_AUTH_TOKEN is required to publish the cache"
-            exit 1
-          fi
-
-          # Keep Nix interpolation literal for nix, rather than expanding it in Bash.
-          # shellcheck disable=SC2016
-          expr='
-            let
+          nix build --no-write-lock-file --no-link --keep-going --print-out-paths --impure \
+            --expr 'builtins.attrValues (import ./ci/cache-targets.nix {
               flake = builtins.getFlake (toString ./.);
-              base = import flake.inputs.nixpkgs {
-                system = "x86_64-linux";
-                config = {
-                  allowUnfree = true;
-                  permittedInsecurePackages = [ ];
-                };
-              };
-              overlays = import ./overlays { inputs = flake.inputs; };
-              pkgs = base.extend (base.lib.composeManyExtensions (overlays ++ [
-                flake.inputs.niri.overlays.default
-                flake.inputs.xwayland-satellite.overlays.default
-              ]));
-              names = [
-                # "StarRailGrubThemes-firefly"
-                # "anime4k"
-                # "aris-plymouth"
-                # "catppuccin-gtk"
-                # "ja-netfilter"
-                "jetbrains-maple-mono"
-                "mpv"
-                "niri"
-                # "sddm-eucalyptus-drop"
-                # "sddm-sugar-candy"
-                # "svp"
-                "tela-icon-theme"
-                # "ttf-wps-fonts"
-                # "waydroid_script"
-                "wl-shot-edit"
-                "xwayland-satellite"
-              ];
-            in
-              map (name: pkgs.${name}) names
-              ++ [
-                pkgs.qt6Packages.fcitx5-configtool
-                flake.inputs.noctalia.packages.x86_64-linux.default
-              ]
-          '
-
-          # Read the repository's flake inputs and overlays without adding
-          # package outputs to flake.nix. Keep stdout clean for the store paths.
-          set +e
-          nix build --no-link --keep-going --print-out-paths --impure \
-            --expr "$expr" > /tmp/built-paths
-          build_status=$?
-          set -e
-
-          # Push successful outputs even when another target failed, then
-          # preserve the Nix build's exit status so failures remain visible.
-          if [ -n "$CACHIX_AUTH_TOKEN" ] && [ -s /tmp/built-paths ]; then
-            cachix push nirlvy < /tmp/built-paths
-          fi
-          exit "$build_status"
+              system = "x86_64-linux";
+            })' > "$RUNNER_TEMP/cache-built-paths"
 
       - name: Validate Noctalia configuration
+        if: steps.scope.outputs.build == 'true'
         run: |
-          noctalia_out=$(nix eval --raw --impure --expr \
-            '(builtins.getFlake (toString ./.)).inputs.noctalia.packages.x86_64-linux.default.outPath')
-          "$noctalia_out/bin/noctalia" config validate home/desktop/wm-modules/noctalia/config.toml
-          "$noctalia_out/bin/noctalia" config validate home/desktop/wm-modules/noctalia/settings.toml
+          noctalia=$(nix eval --no-write-lock-file --raw --impure --expr \
+            '(import ./ci/cache-targets.nix {
+              flake = builtins.getFlake (toString ./.);
+              system = "x86_64-linux";
+            }).noctalia.outPath')
+          "$noctalia/bin/noctalia" config validate home/desktop/wm-modules/noctalia/config.toml
+          "$noctalia/bin/noctalia" config validate home/desktop/wm-modules/noctalia/settings.toml
           profile=$(mktemp -d)
           trap 'rm -rf "$profile"' EXIT
           mkdir -p "$profile/config/noctalia" "$profile/state/noctalia"
           cp home/desktop/wm-modules/noctalia/config.toml "$profile/config/noctalia/"
           cp home/desktop/wm-modules/noctalia/settings.toml "$profile/state/noctalia/"
           NOCTALIA_CONFIG_HOME="$profile/config" NOCTALIA_STATE_HOME="$profile/state" \
-            "$noctalia_out/bin/noctalia" config validate
+            "$noctalia/bin/noctalia" config validate
+
+      - name: Set up Cachix publisher
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        uses: cachix/cachix-action@v17
+        with:
+          name: nirlvy
+          skipPush: true
+
+      - name: Publish validated outputs
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        env:
+          CACHIX_AUTH_TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN }}
+        run: |
+          if [[ -z "$CACHIX_AUTH_TOKEN" ]]; then
+            echo "::error::CACHIX_AUTH_TOKEN is required to publish the cache"
+            exit 1
+          fi
+          test -s "$RUNNER_TEMP/cache-built-paths"
+          cachix push nirlvy < "$RUNNER_TEMP/cache-built-paths"
