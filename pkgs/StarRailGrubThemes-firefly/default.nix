@@ -5,8 +5,8 @@ stdenvNoCC.mkDerivation {
   src = fetchFromGitHub {
     owner = "voidlhf";
     repo = "StarRailGrubThemes";
-    rev = "e0dd4a0cd341349bf677d833e6a2140c871e3c40";
-    hash = "sha256-LoMS7b8FDmZQJVOVOjmNj0JzSn5PHPzTyfwAU/FXdvk=";
+    rev = "cd4fe8ed131cdcbd2540fc699a2e6320657ba81f";
+    hash = "sha256-UEy+9WCJQummtG3Sz89ZtO4tBaon0URJ0zm8ulmKeLU=";
   };
 
   installPhase = ''
