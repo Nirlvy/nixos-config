@@ -14,9 +14,7 @@ in
           "tcp://183.230.36.171:11010"
           "tcp://et-cn-02.kivotos.online:11010"
           "tcp://et1.fuis.top:11010"
-          "tcp://sh.vomiku.com:7910"
           "tcp://dreamlife.indevs.in:11010"
-          "tcp://et-hk.clickor.click:11010"
         ];
         listeners = [
           "tcp://0.0.0.0:11010"
