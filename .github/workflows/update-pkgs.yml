@@ -43,7 +43,7 @@ jobs:
 
       - uses: cachix/install-nix-action@v32
         with:
-          extra-conf: |
+          extra_nix_config: |
             extra-substituters = https://nirlvy.cachix.org https://niri.cachix.org
             extra-trusted-public-keys = nirlvy.cachix.org-1:dOdsWPG0r4JuqWy+p150yPiVrC28tELUZUdkXobrKZM= niri.cachix.org-1:Wv0OmO7PsuocRKzfDoJ3mulSl7Z6oezYhGhR+3W2964=
 
