@@ -1,12 +1,11 @@
 { modulesPath, pkgs, ... }:
 {
   imports = [
-    (modulesPath + "/virtualisation/google-compute-image.nix")
-    ./services.nix
+    (modulesPath + "/virtualisation/google-compute-config.nix")
   ];
 
   networking = {
-    hostName = "tokyo-gce";
+    hostName = "vps";
     nftables.enable = true;
     firewall = {
       enable = true;
@@ -18,6 +17,8 @@
     };
   };
 
+  # IAP traffic arrives from Google's proxy ranges, not each user's real IP.
+  # Do not add an sshd IP-ban jail in front of this shared management path.
   services.openssh = {
     openFirewall = false;
     settings = {
@@ -32,11 +33,6 @@
     "nix-command"
     "flakes"
   ];
-  zramSwap = {
-    enable = true;
-    memoryPercent = 50;
-    algorithm = "zstd";
-  };
   services.journald.settings.Journal.SystemMaxUse = "128M";
   environment.systemPackages = with pkgs; [
     curl

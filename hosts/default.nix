@@ -64,10 +64,15 @@
       #   ++ sharedModules;
       # };
 
-      # No desktop modules, Home Manager, or shared desktop secrets.
-      TokyoGCE = nixosSystem {
+      vps = nixosSystem {
         system = "x86_64-linux";
-        modules = [ ./TokyoGCE ];
+        modules = [
+          ./vps
+
+          "${mod}/base/memory.nix"
+          "${mod}/base/network/proxy/anytls-server.nix"
+          "${mod}/base/network/easytier-discovery.nix"
+        ];
       };
 
       Runtime = nixosSystem {
