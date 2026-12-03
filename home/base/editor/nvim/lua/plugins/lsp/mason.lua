@@ -1,7 +1,7 @@
 return {
   ---@type LazyPluginSpec
   {
-    'williamboman/mason.nvim',
+    'mason-org/mason.nvim',
     keys = {
       { '<leader>m', '<cmd>Mason<cr>', desc = 'Mason' },
     },
@@ -16,12 +16,12 @@ return {
   ---@type LazyPluginSpec
   {
     'WhoIsSethDaniel/mason-tool-installer.nvim',
-    event = { 'Filetype' },
+    dependencies = { 'mason.nvim' },
+    event = 'VimEnter',
     opts = {
       ensure_installed = {
         'clangd',
         'css-lsp',
-        'delance-runtime',
         'lua-language-server',
         'json-lsp',
         'taplo',
@@ -34,7 +34,7 @@ return {
   },
   ---@type LazyPluginSpec
   {
-    "neovim/nvim-lspconfig",
-    event = "VeryLazy",
-  }
+    'neovim/nvim-lspconfig',
+    lazy = false,
+  },
 }

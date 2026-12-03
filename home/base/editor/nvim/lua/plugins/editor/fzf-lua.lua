@@ -2,13 +2,14 @@ return {
   {
     'ibhagwan/fzf-lua',
     dependencies = { 'nvim-tree/nvim-web-devicons' },
+    cmd = 'FzfLua',
     keys = {
       { '<leader>sf', '<cmd>FzfLua files<cr>', desc = 'File' },
       { '<leader>sF', '<cmd>FzfLua files cwd=/<cr>', desc = 'File(root)' },
       { '<leader>sg', '<cmd>FzfLua grep<cr>', desc = 'Grep' },
       { '<leader>sG', '<cmd>FzfLua grep cwd=/<cr>', desc = 'Grep(root)' },
       { '<leader>sl', '<cmd>FzfLua live_grep_native<cr>', desc = 'Live_grep' },
-      { '<leader>sb', '<cmd>FzfLua buFfers<cr>', desc = 'Buffer' },
+      { '<leader>sb', '<cmd>FzfLua buffers<cr>', desc = 'Buffer' },
       { '<leader>so', '<cmd>FzfLua oldfiles<cr>', desc = 'Oldfiles' },
       { '<leader>sc', '<cmd>FzfLua commands<cr>', desc = 'Command' },
       { '<leader>sq', '<cmd>FzfLua quickfix<cr>', desc = 'Quickfix' },
