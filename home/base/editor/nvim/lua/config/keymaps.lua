@@ -48,7 +48,7 @@ map("n", "<leader>cd", function()
   vim.cmd("cd " .. file_dir)
   vim.cmd("Neotree reveal filesystem dir=" .. file_dir)
   vim.cmd("pwd")
-end, { desc = "Set Pwd" })
+end, { desc = "Set Working Directory to Current File" })
 
 -- https://github.com/mhinz/vim-galore#saner-behavior-of-n-and-n
 map("n", "n", "'Nn'[v:searchforward].'zv'", { expr = true, desc = "Next Search Result" })
@@ -100,8 +100,8 @@ map("n", "[w", diagnostic_goto(false, "WARN"), { desc = "Prev Warning" })
 map("n", "<leader>qq", "<cmd>qa<cr>", { desc = "Quit All" })
 
 -- highlights under cursor
-map("n", "<leader>ui", vim.show_pos, { desc = "Inspect Pos" })
-map("n", "<leader>uI", "<cmd>InspectTree<cr>", { desc = "Inspect Tree" })
+map("n", "<leader>ui", vim.show_pos, { desc = "Inspect Highlight Under Cursor" })
+map("n", "<leader>uI", "<cmd>InspectTree<cr>", { desc = "Inspect Tree-sitter Syntax Tree" })
 
 -- Terminal Mappings
 map("t", "<C-/>", "<cmd>close<cr>", { desc = "Hide Terminal" })

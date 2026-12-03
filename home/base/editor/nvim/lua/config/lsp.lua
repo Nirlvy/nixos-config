@@ -28,7 +28,7 @@ vim.api.nvim_create_autocmd('LspAttach', {
     map('n', 'gi', vim.lsp.buf.implementation, opts)
     map('n', 'K', vim.lsp.buf.hover, opts)
 
-    map('n', '<leader>rn', vim.lsp.buf.rename, opts)
+    map('n', '<leader>rn', vim.lsp.buf.rename, vim.tbl_extend('force', opts, { desc = 'Rename Symbol' }))
   end,
 })
 
