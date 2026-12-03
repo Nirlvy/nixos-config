@@ -109,13 +109,26 @@ map("t", "<C-/>", "<cmd>close<cr>", { desc = "Hide Terminal" })
 -- copy to system clipboard
 map("v", "<C-c>", '"+y', { noremap = true, silent = true })
 
--- windows
--- map("n", "<leader>w", "<c-w>", { desc = "Windows", remap = true })
--- map("n", "<leader>-", "<C-W>s", { desc = "Split Window Below", remap = true })
--- map("n", "<leader>|", "<C-W>v", { desc = "Split Window Right", remap = true })
--- map("n", "<leader>wd", "<C-W>c", { desc = "Delete Window", remap = true })
--- Snacks.toggle.zoom():map("<leader>wm"):map("<leader>uZ")
--- Snacks.toggle.zen():map("<leader>uz")
+-- discoverable aliases for existing window motions, plus split and layout commands
+map("n", "<leader>wh", "<C-w>h", { desc = "Focus Left Window" })
+map("n", "<leader>wj", "<C-w>j", { desc = "Focus Window Below" })
+map("n", "<leader>wk", "<C-w>k", { desc = "Focus Window Above" })
+map("n", "<leader>wl", "<C-w>l", { desc = "Focus Right Window" })
+map("n", "<leader>wc", "<C-w>c", { desc = "Close Current Window" })
+map("n", "<leader>wo", "<C-w>o", { desc = "Keep Only Current Window" })
+map("n", "<leader>ws", "<C-w>s", { desc = "Split Horizontally" })
+map("n", "<leader>wv", "<C-w>v", { desc = "Split Vertically" })
+map("n", "<leader>w=", "<C-w>=", { desc = "Equalize Window Sizes" })
+
+-- buffer and help shortcuts shown in the Space menu
+map("n", "<leader>bn", "<cmd>bnext<cr>", { desc = "Next Buffer" })
+map("n", "<leader>bp", "<cmd>bprevious<cr>", { desc = "Previous Buffer" })
+map("n", "<leader>bs", "<cmd>write<cr>", { desc = "Save Current Buffer" })
+map("n", "<leader>hh", "<cmd>help<cr>", { desc = "Open Neovim Help" })
+map("n", "<leader>hk", "<cmd>WhichKey<cr>", { desc = "Browse All Normal-mode Keys" })
+map("n", "<leader>hm", "<cmd>messages<cr>", { desc = "Show Neovim Messages" })
+map("n", "<leader>hv", "<cmd>checkhealth<cr>", { desc = "Run Neovim Health Checks" })
+map("n", "<leader>?", "<cmd>WhichKey<cr>", { desc = "Browse All Normal-mode Keys" })
 
 -- native snippets. only needed on < 0.11, as 0.11 creates these by default
 -- if vim.fn.has("nvim-0.11") == 0 then
