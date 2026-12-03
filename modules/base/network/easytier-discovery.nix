@@ -1,12 +1,7 @@
-{
-  config,
-  lib,
-  pkgs,
-  ...
-}:
+{ pkgs, ... }:
 let
-  cfg = config.services.vps-easytier-discovery;
   easytierPort = 11010;
+  secretFile = "/var/lib/vps-credentials/easytier-secret";
   easytierStart = pkgs.writeShellScript "vps-easytier-start" ''
     set -eu
     secret="$(${pkgs.coreutils}/bin/cat "$CREDENTIALS_DIRECTORY/network-secret")"
@@ -59,22 +54,19 @@ let
   };
 in
 {
-  options.services.vps-easytier-discovery.enable = lib.mkEnableOption "the EasyTier discovery-only node";
-
-  config = lib.mkIf cfg.enable {
-    networking.firewall.allowedTCPPorts = [ easytierPort ];
-    networking.firewall.allowedUDPPorts = [ easytierPort ];
-    systemd.services.vps-easytier-discovery = networkUnit // {
-      description = "Private EasyTier discovery node (no data relay)";
-      serviceConfig = hardening // {
-        ExecStart = easytierStart;
-        LoadCredential = [ "network-secret:/var/lib/vps-credentials/easytier-secret" ];
-        RuntimeDirectory = "vps-easytier";
-        RuntimeDirectoryMode = "0700";
-        StateDirectory = "vps-easytier";
-        StateDirectoryMode = "0700";
-        WorkingDirectory = "/var/lib/vps-easytier";
-      };
+  networking.firewall.allowedTCPPorts = [ easytierPort ];
+  networking.firewall.allowedUDPPorts = [ easytierPort ];
+  systemd.services.vps-easytier-discovery = networkUnit // {
+    description = "Private EasyTier discovery node (no data relay)";
+    unitConfig.ConditionPathExists = secretFile;
+    serviceConfig = hardening // {
+      ExecStart = easytierStart;
+      LoadCredential = [ "network-secret:${secretFile}" ];
+      RuntimeDirectory = "vps-easytier";
+      RuntimeDirectoryMode = "0700";
+      StateDirectory = "vps-easytier";
+      StateDirectoryMode = "0700";
+      WorkingDirectory = "/var/lib/vps-easytier";
     };
   };
 }

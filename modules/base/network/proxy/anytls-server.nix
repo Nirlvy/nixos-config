@@ -1,12 +1,15 @@
 {
-  config,
   lib,
   pkgs,
   ...
 }:
 let
-  cfg = config.services.vps-anytls;
   anytlsPort = 18443;
+  credentials = {
+    password = "/var/lib/vps-credentials/anytls-password";
+    "cert.pem" = "/var/lib/vps-credentials/anytls-cert.pem";
+    "key.pem" = "/var/lib/vps-credentials/anytls-key.pem";
+  };
   # Destination checks are enforced by both Mihomo rules and systemd.
   deniedIPv4 = [
     "0.0.0.0/8"
@@ -92,31 +95,24 @@ let
   };
 in
 {
-  options.services.vps-anytls.enable = lib.mkEnableOption "the authenticated personal AnyTLS proxy";
-
-  config = lib.mkIf cfg.enable {
-    networking.firewall.allowedTCPPorts = [ anytlsPort ];
-    systemd.services.vps-anytls = networkUnit // {
-      description = "Personal AnyTLS proxy";
-      serviceConfig = hardening // {
-        ExecStart = anytlsStart;
-        RuntimeDirectory = "vps-anytls";
-        RuntimeDirectoryMode = "0700";
-        StateDirectory = "vps-anytls";
-        StateDirectoryMode = "0700";
-        LoadCredential = [
-          "password:/var/lib/vps-credentials/anytls-password"
-          "cert.pem:/var/lib/vps-credentials/anytls-cert.pem"
-          "key.pem:/var/lib/vps-credentials/anytls-key.pem"
-        ];
-        IPAddressDeny = deniedIPv4 ++ [ "::/0" ];
-        RestrictAddressFamilies = [
-          "AF_UNIX"
-          "AF_INET"
-        ];
-        MemoryMax = "200M";
-        TasksMax = 96;
-      };
+  networking.firewall.allowedTCPPorts = [ anytlsPort ];
+  systemd.services.vps-anytls = networkUnit // {
+    description = "Personal AnyTLS proxy";
+    unitConfig.ConditionPathExists = builtins.attrValues credentials;
+    serviceConfig = hardening // {
+      ExecStart = anytlsStart;
+      RuntimeDirectory = "vps-anytls";
+      RuntimeDirectoryMode = "0700";
+      StateDirectory = "vps-anytls";
+      StateDirectoryMode = "0700";
+      LoadCredential = lib.mapAttrsToList (name: path: "${name}:${path}") credentials;
+      IPAddressDeny = deniedIPv4 ++ [ "::/0" ];
+      RestrictAddressFamilies = [
+        "AF_UNIX"
+        "AF_INET"
+      ];
+      MemoryMax = "200M";
+      TasksMax = 96;
     };
   };
 }
