@@ -64,6 +64,12 @@
       #   ++ sharedModules;
       # };
 
+      # No desktop modules, Home Manager, or shared desktop secrets.
+      TokyoGCE = nixosSystem {
+        system = "x86_64-linux";
+        modules = [ ./TokyoGCE ];
+      };
+
       Runtime = nixosSystem {
         system = "x86_64-linux";
         inherit specialArgs;
