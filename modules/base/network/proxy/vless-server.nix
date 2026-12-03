@@ -4,12 +4,9 @@
   ...
 }:
 let
-  anytlsPort = 18443;
-  credentials = {
-    password = "/var/lib/vps-credentials/anytls-password";
-    "cert.pem" = "/var/lib/vps-credentials/anytls-cert.pem";
-    "key.pem" = "/var/lib/vps-credentials/anytls-key.pem";
-  };
+  vlessPort = 18443;
+  nodeFile = "/var/lib/vps-credentials/vless-node.json";
+  keyFile = "/var/lib/vps-credentials/reality-private-key";
   # Destination checks are enforced by both Mihomo rules and systemd.
   deniedIPv4 = [
     "0.0.0.0/8"
@@ -26,7 +23,7 @@ let
     "203.0.113.0/24"
     "224.0.0.0/3"
   ];
-  anytlsConfig = pkgs.writeText "vps-anytls-template.json" (
+  vlessConfig = pkgs.writeText "vps-vless-template.json" (
     builtins.toJSON {
       mode = "rule";
       ipv6 = false;
@@ -41,9 +38,9 @@ let
       listeners = [
         {
           name = "personal";
-          type = "anytls";
+          type = "vless";
           listen = "0.0.0.0";
-          port = anytlsPort;
+          port = vlessPort;
           "allow-insecure" = false;
         }
       ];
@@ -59,17 +56,30 @@ let
       ];
     }
   );
-  anytlsStart = pkgs.writeShellScript "vps-anytls-start" ''
+  vlessStart = pkgs.writeShellScript "vps-vless-start" ''
     set -eu
     ${lib.getExe pkgs.jq} -e \
-      --rawfile password "$CREDENTIALS_DIRECTORY/password" \
-      --arg cert "$CREDENTIALS_DIRECTORY/cert.pem" \
-      --arg key "$CREDENTIALS_DIRECTORY/key.pem" '
-      ($password | rtrimstr("\n")) as $p
-      | if ($p | test("^[0-9a-fA-F]{64}$") and length == 64) then
-          .listeners[0] += {users: {personal: $p}, certificate: $cert, "private-key": $key}
-        else error("AnyTLS requires a 64-character random hexadecimal password") end
-    ' ${anytlsConfig} > "$RUNTIME_DIRECTORY/config.json"
+      --slurpfile node "$CREDENTIALS_DIRECTORY/node.json" \
+      --rawfile privateKey "$CREDENTIALS_DIRECTORY/reality-key" '
+      $node[0] as $n
+      | ($privateKey | rtrimstr("\\n")) as $key
+      | if (($n.uuid | test("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$"))
+          and ($n.shortId | test("^[0-9a-fA-F]{16}$"))
+          and ($n.serverName | test("^[A-Za-z0-9][A-Za-z0-9.-]*[.][A-Za-z]{2,63}$"))
+          and ($key | test("^[A-Za-z0-9_-]{43}$"))) then
+          .listeners[0] += {
+            users: [{uuid: $n.uuid, flow: "xtls-rprx-vision"}],
+            "reality-config": {
+              dest: ($n.serverName + ":443"),
+              "server-names": [$n.serverName],
+              "private-key": $key,
+              "short-id": [$n.shortId],
+              "limit-fallback-upload": {"bytes-per-sec": 32768, "burst-bytes-per-sec": 65536},
+              "limit-fallback-download": {"bytes-per-sec": 32768, "burst-bytes-per-sec": 65536}
+            }
+          }
+        else error("Invalid VLESS identity") end
+    ' ${vlessConfig} > "$RUNTIME_DIRECTORY/config.json"
     ${lib.getExe pkgs.mihomo} -t -d "$STATE_DIRECTORY" -f "$RUNTIME_DIRECTORY/config.json"
     exec ${lib.getExe pkgs.mihomo} -d "$STATE_DIRECTORY" -f "$RUNTIME_DIRECTORY/config.json"
   '';
@@ -95,17 +105,23 @@ let
   };
 in
 {
-  networking.firewall.allowedTCPPorts = [ anytlsPort ];
-  systemd.services.vps-anytls = networkUnit // {
-    description = "Personal AnyTLS proxy";
-    unitConfig.ConditionPathExists = builtins.attrValues credentials;
+  networking.firewall.allowedTCPPorts = [ vlessPort ];
+  systemd.services.vps-vless = networkUnit // {
+    description = "Personal VLESS + REALITY proxy";
+    unitConfig.ConditionPathExists = [
+      nodeFile
+      keyFile
+    ];
     serviceConfig = hardening // {
-      ExecStart = anytlsStart;
-      RuntimeDirectory = "vps-anytls";
+      ExecStart = vlessStart;
+      RuntimeDirectory = "vps-vless";
       RuntimeDirectoryMode = "0700";
-      StateDirectory = "vps-anytls";
+      StateDirectory = "vps-vless";
       StateDirectoryMode = "0700";
-      LoadCredential = lib.mapAttrsToList (name: path: "${name}:${path}") credentials;
+      LoadCredential = [
+        "node.json:${nodeFile}"
+        "reality-key:${keyFile}"
+      ];
       IPAddressDeny = deniedIPv4 ++ [ "::/0" ];
       RestrictAddressFamilies = [
         "AF_UNIX"

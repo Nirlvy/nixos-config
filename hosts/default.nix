@@ -70,7 +70,8 @@
           ./vps
 
           "${mod}/base/memory.nix"
-          "${mod}/base/network/proxy/anytls-server.nix"
+          "${mod}/base/network/proxy/vless-server.nix"
+          "${mod}/base/network/proxy/vps-subscription.nix"
           "${mod}/base/network/easytier-discovery.nix"
         ];
       };
