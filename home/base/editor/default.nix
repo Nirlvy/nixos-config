@@ -10,7 +10,10 @@
       withNodeJs = true;
       withPython3 = false;
       withRuby = false;
-      extraPackages = with pkgs; [ gcc ];
+      extraPackages = with pkgs; [
+        gcc
+        pyright
+      ];
     };
   };
 
