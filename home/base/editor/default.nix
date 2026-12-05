@@ -12,7 +12,7 @@
       withRuby = false;
       extraPackages = with pkgs; [
         gcc
-        pyright
+        pyrefly
       ];
     };
   };
