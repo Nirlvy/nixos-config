@@ -74,6 +74,8 @@ let
             }],
             "proxy-groups": [{name: "VPS", type: "select", proxies: ["VPS-REALITY"]}],
             rules: [
+              "PROCESS-NAME,easytier-core.exe,DIRECT",
+              "PROCESS-NAME,easytier-gui.exe,DIRECT",
               (if ($n.subscriptionHost | test("^[0-9]+([.][0-9]+){3}$")) then
                 "IP-CIDR," + $n.subscriptionHost + "/32,DIRECT,no-resolve"
               else

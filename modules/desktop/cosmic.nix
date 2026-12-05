@@ -1,11 +1,9 @@
-{ inputs, self, ... }:
+{ inputs, ... }:
 {
   imports = [
     inputs.nixos-cosmic.nixosModules.default
 
-    ./base
-    ./programs
-    (import "${self}/modules/desktop/default.nix").de
+    (import ./default.nix).de
   ];
 
   services = {

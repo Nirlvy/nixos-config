@@ -2,6 +2,11 @@
 {
   imports = [
     (modulesPath + "/virtualisation/google-compute-config.nix")
+
+    ../../modules/base/memory.nix
+    ../../modules/base/network/proxy/vless-server.nix
+    ../../modules/base/network/proxy/vps-subscription.nix
+    ../../modules/base/network/easytier-discovery.nix
   ];
 
   # Keep the flake editable for subsequent nixos-rebuild runs on the instance.

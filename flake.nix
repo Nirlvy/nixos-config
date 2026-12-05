@@ -47,9 +47,8 @@
       systems = [ "x86_64-linux" ];
       imports = [ ./hosts ];
       perSystem =
-        { pkgs, system, ... }:
+        { system, ... }:
         {
-          formatter = pkgs.nixfmt;
           packages.vps-gce-image = self.nixosConfigurations.vps.config.system.build.images.google-compute;
 
           packages.wps-office-mui-zh-cn =

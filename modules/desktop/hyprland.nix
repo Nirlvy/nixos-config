@@ -1,15 +1,6 @@
+{ inputs, pkgs, ... }:
 {
-  inputs,
-  pkgs,
-  self,
-  ...
-}:
-{
-  imports = [
-    ./base
-    ./programs
-    (import "${self}/modules/desktop/default.nix").wm
-  ];
+  imports = [ (import ./default.nix).wm ];
 
   programs = {
     hyprland = {
