@@ -62,7 +62,7 @@ let
       --slurpfile node "$CREDENTIALS_DIRECTORY/node.json" \
       --rawfile privateKey "$CREDENTIALS_DIRECTORY/reality-key" '
       $node[0] as $n
-      | ($privateKey | rtrimstr("\\n")) as $key
+      | ($privateKey | rtrimstr("\n")) as $key
       | if (($n.uuid | test("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$"))
           and ($n.shortId | test("^[0-9a-fA-F]{16}$"))
           and ($n.serverName | test("^[A-Za-z0-9][A-Za-z0-9.-]*[.][A-Za-z]{2,63}$"))
