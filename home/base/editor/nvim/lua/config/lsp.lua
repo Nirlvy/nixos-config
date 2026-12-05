@@ -32,4 +32,10 @@ vim.api.nvim_create_autocmd('LspAttach', {
   end,
 })
 
-vim.lsp.enable({ 'clangd', 'cssls', 'lua_ls', 'jsonls', 'taplo', 'nixd', 'pyright' })
+vim.lsp.config('pyrefly', {
+  settings = {
+    python = { pyrefly = { typeCheckingMode = 'default' } },
+  },
+})
+
+vim.lsp.enable({ 'clangd', 'cssls', 'lua_ls', 'jsonls', 'taplo', 'nixd', 'pyrefly' })
