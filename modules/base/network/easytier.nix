@@ -7,8 +7,7 @@ in
     instances.NH = {
       settings = {
         dhcp = true;
-        network_name = "NHos";
-        network_secret = "147258";
+        inherit (mesh.identity) network_name network_secret;
         peers = [
           "tcp://easytier.weiai.org.cn:11010"
           "tcp://183.230.36.171:11010"

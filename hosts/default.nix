@@ -64,6 +64,12 @@
       #   ++ sharedModules;
       # };
 
+      vps = nixosSystem {
+        system = "x86_64-linux";
+        specialArgs = { inherit self; };
+        modules = [ ./vps ];
+      };
+
       Runtime = nixosSystem {
         system = "x86_64-linux";
         inherit specialArgs;

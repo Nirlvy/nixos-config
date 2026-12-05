@@ -41,7 +41,7 @@
   };
 
   outputs =
-    { flake-parts, ... }@inputs:
+    { self, flake-parts, ... }@inputs:
     flake-parts.lib.mkFlake { inherit inputs; } {
       debug = true;
       systems = [ "x86_64-linux" ];
@@ -49,6 +49,8 @@
       perSystem =
         { system, ... }:
         {
+          packages.vps-gce-image = self.nixosConfigurations.vps.config.system.build.images.google-compute;
+
           packages.wps-office-mui-zh-cn =
             let
               pkgs = import inputs.nixpkgs {
