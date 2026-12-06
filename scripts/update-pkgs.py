@@ -251,7 +251,7 @@ REVISION_PACKAGES = {
 }
 
 # Not automated: pkgs/anime4k (fetchzip release asset, version lives in the
-# URL), pkgs/delance (sourcehut), pkgs/resources (hand-made blobs),
+# URL), pkgs/resources (hand-made blobs),
 # pkgs/aris-plymouth and pkgs/wl-shot-edit (no upstream version).
 
 
