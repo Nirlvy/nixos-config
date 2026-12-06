@@ -2,6 +2,7 @@
 {
   imports = [
     (modulesPath + "/virtualisation/google-compute-config.nix")
+    ./subscription-acme.nix
 
     ../../modules/base/memory.nix
     ../../modules/base/network/proxy/vless-server.nix
