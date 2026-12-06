@@ -1,0 +1,32 @@
+name: Build VPS GCE image
+
+on:
+  workflow_dispatch:
+
+concurrency: vps-image-${{ github.ref }}
+
+jobs:
+  vps-image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: cachix/install-nix-action@v32
+      - name: Build NixOS GCE image
+        run: |
+          test -c /dev/kvm
+          # The Nix daemon's build users need access on this ephemeral runner.
+          sudo chmod a+rw /dev/kvm
+          image=$(nix build --no-write-lock-file --no-link --print-out-paths .#vps-gce-image)
+          cp -- "$image"/*.raw.tar.gz "$RUNNER_TEMP/vps-gce.raw.tar.gz"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: vps-gce
+          path: ${{ runner.temp }}/vps-gce.raw.tar.gz
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0

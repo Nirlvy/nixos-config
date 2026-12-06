@@ -7,7 +7,6 @@
 
     # ./fuzzel.nix
     ./packages.nix
-    ./systemed-sevices.nix
     ./theme.nix
     ./wayland-pipewire-idle-inhibit.nix
   ];
