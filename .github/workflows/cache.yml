@@ -109,7 +109,7 @@ jobs:
 
       - name: Set up Cachix publisher
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-        uses: cachix/cachix-action@v17
+        uses: cachix/cachix-action@v18
         with:
           name: nirlvy
           skipPush: true
