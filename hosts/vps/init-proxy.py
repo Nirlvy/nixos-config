@@ -19,7 +19,7 @@ def encode(raw):
     return base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii")
 
 
-def provision(directory, host, peer, certificate, tls_key):
+def provision(directory, host, peer, certificate, tls_key, migrate_host=False):
     directory.mkdir(mode=0o700, exist_ok=True)
     directory.chmod(0o700)
     with tempfile.TemporaryDirectory(dir=directory) as tmp:
@@ -53,8 +53,19 @@ def provision(directory, host, peer, certificate, tls_key):
         public = encode(private.public_key().public_bytes_raw())
         if node_file.exists():
             node = json.loads(node_file.read_text())
-            if (node["server"], node["subscriptionHost"], node["serverName"], node["publicKey"]) != (host, host, peer, public):
-                raise ValueError("Existing node has a different endpoint or key; no files were replaced")
+            if node["publicKey"] != public:
+                raise ValueError(f"{node_file} does not match {private_file}; restore the matching key")
+            if node["serverName"] != peer:
+                raise ValueError(f"Existing REALITY peer is {node['serverName']!r}, requested {peer!r}")
+            if (node["server"], node["subscriptionHost"]) != (host, host):
+                if not migrate_host:
+                    raise ValueError(
+                        f"{node_file} uses {node['server']!r} / {node['subscriptionHost']!r}, "
+                        f"requested {host!r}. To move this node, repeat vps-init with "
+                        "--migrate-host and a certificate for the new address."
+                    )
+                node.update(server=host, subscriptionHost=host)
+                (stage / node_file.name).write_text(json.dumps(node, indent=2) + "\n")
         else:
             node = dict(server=host, subscriptionHost=host, serverName=peer, publicKey=public,
                         uuid=str(uuid.uuid4()), shortId=secrets.token_hex(8))
@@ -65,13 +76,17 @@ def provision(directory, host, peer, certificate, tls_key):
                 raise ValueError("Existing subscription token is invalid; restore it before retrying")
         else:
             (stage / token.name).write_text(secrets.token_hex(32) + "\n")
-        # Publish the node last. It is the start condition shared by both services.
+        # Mark before publishing so a failed activation is retried even if the files now match.
         for path in sorted(stage.iterdir(), key=lambda p: p.name == node_file.name):
-            os.replace(path, directory / path.name)
+            target = directory / path.name
+            if not target.exists() or target.read_bytes() != path.read_bytes():
+                (directory / ".subscription-restart-pending").touch(mode=0o600)
+                os.replace(path, target)
 
 
 def main():
     parser = argparse.ArgumentParser(prog="vps-init", description="Initialize the VPS proxy or renew its TLS certificate")
+    parser.add_argument("--migrate-host", action="store_true", help="Move the existing node to the new public address, keeping its identity and subscription token")
     parser.add_argument("host", help="Public IPv4 address or DNS name on the subscription certificate")
     parser.add_argument("peer", help="Configured REALITY peer's DNS name")
     parser.add_argument("certificate", type=Path, help="PEM certificate chain")
@@ -84,8 +99,14 @@ def main():
     os.umask(0o077)
     with open("/run/vps-init.lock", "a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        provision(Path("/var/lib/vps-credentials"), args.host, args.peer, args.certificate, args.key)
-        subprocess.run(["systemctl", "restart", "vps-vless.service", "vps-subscription.service"], check=True)
+        directory = Path("/var/lib/vps-credentials")
+        provision(directory, args.host, args.peer, args.certificate, args.key, args.migrate_host)
+        # The VLESS listener uses the REALITY identity, not the subscription TLS certificate.
+        subprocess.run(["systemctl", "start", "vps-vless.service"], check=True)
+        pending = directory / ".subscription-restart-pending"
+        action = "restart" if pending.exists() else "start"
+        subprocess.run(["systemctl", action, "vps-subscription.service"], check=True)
+        pending.unlink(missing_ok=True)
     print("Proxy credentials installed. The subscription token is in /var/lib/vps-credentials/subscription-token.")
 
 
