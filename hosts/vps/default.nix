@@ -36,24 +36,29 @@
         '';
       };
     };
-    firewall = {
-      enable = true;
-      # Google IAP's IPv4 TCP-forwarding range. The VPC must also scope
-      # ingress to this range and require IAM authorization for IAP.
-      extraInputRules = ''
-        ip saddr 35.235.240.0/20 tcp dport 22 accept
-      '';
-    };
+    firewall.enable = true;
   };
 
-  # IAP traffic arrives from Google's proxy ranges, not each user's real IP.
-  # Do not add an sshd IP-ban jail in front of this shared management path.
   services.openssh = {
-    openFirewall = false;
+    enable = true;
+    openFirewall = true;
     settings = {
+      AuthenticationMethods = "publickey";
       PasswordAuthentication = false;
       KbdInteractiveAuthentication = false;
       PermitRootLogin = "no";
+    };
+  };
+
+  services.fail2ban = {
+    enable = true;
+    # IAP shares its source addresses across users. Keep this recovery path available.
+    ignoreIP = [ "35.235.240.0/20" ];
+    jails.sshd.settings = {
+      enabled = true;
+      findtime = "10m";
+      maxretry = 5;
+      bantime = "1h";
     };
   };
 

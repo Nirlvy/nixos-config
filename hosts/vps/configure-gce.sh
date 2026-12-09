@@ -7,6 +7,12 @@ if [[ $# -lt 2 || $# -gt 3 ]]; then
   echo "Usage: $0 INSTANCE ZONE [REALITY_PEER]" >&2
   exit 2
 fi
+# Optional direct SSH from one administrator's public IPv4 address.
+ssh_source=${SSH_SOURCE_CIDR:-}
+if [[ -n $ssh_source && ! $ssh_source =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}/32$ ]]; then
+  echo "SSH_SOURCE_CIDR must be one public IPv4 address with a /32 suffix." >&2
+  exit 2
+fi
 instance=$1
 zone=$2
 vm=$(gcloud compute instances describe "$instance" --zone="$zone" --format=json)
@@ -50,6 +56,9 @@ ensure_rule() {
   fi
 }
 ensure_rule "$tag-ssh" 35.235.240.0/20 tcp:22
+if [[ -n $ssh_source ]]; then
+  ensure_rule "$tag-ssh-direct" "$ssh_source" tcp:22
+fi
 ensure_rule "$tag-public" 0.0.0.0/0 tcp:80,tcp:8443,tcp:18443,tcp:11010,udp:11010
 if ! jq -e --arg tag "$tag" '(.tags.items // []) | index($tag) != null' <<<"$vm" >/dev/null; then
   gcloud compute instances add-tags "$instance" --zone="$zone" --tags="$tag"
