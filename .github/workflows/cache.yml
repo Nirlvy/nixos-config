@@ -52,20 +52,30 @@ jobs:
           github.event.pull_request.head.ref == 'chore/update-pkgs'
         run: nix build --no-write-lock-file --no-link .#nixosConfigurations.Runtime.config.system.build.toplevel
 
-      # Unchanged store paths are substituted; no manual path-based invalidation.
-      - name: Build binary cache targets
+      - name: Build binary cache targets used by configured hosts
         run: |
-          nix build --no-write-lock-file --no-link --keep-going --print-out-paths --impure \
-            --expr '(import ./ci/cache-targets.nix {
+          plan="$RUNNER_TEMP/cache-plan.json"
+          nix eval --no-write-lock-file --impure --json --expr '
+            let targets = import ./ci/cache-targets.nix {
               flake = builtins.getFlake (toString ./.);
-            }).packages' > "$RUNNER_TEMP/cache-built-paths"
+            }; in { inherit (targets) roots packages; }' > "$plan"
+          mapfile -t roots < <(jq -r '.roots[]' "$plan")
+          nix-store --query --requisites "${roots[@]}" | sort -u > "$RUNNER_TEMP/system-closure"
+          jq -r '.packages[]' "$plan" | sort -u > "$RUNNER_TEMP/cache-candidates"
+          mapfile -t targets < <(comm -12 "$RUNNER_TEMP/cache-candidates" "$RUNNER_TEMP/system-closure")
+          : > "$RUNNER_TEMP/cache-built-paths"
+          if (( ${#targets[@]} )); then
+            printf '%s\n' "${targets[@]}"
+            nix build --no-write-lock-file --no-link --keep-going --print-out-paths \
+              "${targets[@]/%/^*}" > "$RUNNER_TEMP/cache-built-paths"
+          fi
 
       - name: Validate Noctalia configuration
         run: |
-          noctalia=$(nix eval --no-write-lock-file --raw --impure --expr \
+          noctalia=$(nix build --no-write-lock-file --no-link --print-out-paths --impure --expr \
             '(import ./ci/cache-targets.nix {
               flake = builtins.getFlake (toString ./.);
-            }).noctalia.outPath')
+            }).noctalia')
           "$noctalia/bin/noctalia" config validate home/desktop/wm-modules/noctalia/config.toml
           "$noctalia/bin/noctalia" config validate home/desktop/wm-modules/noctalia/settings.toml
           profile=$(mktemp -d)
@@ -92,5 +102,6 @@ jobs:
             echo "::error::CACHIX_AUTH_TOKEN is required to publish the cache"
             exit 1
           fi
-          test -s "$RUNNER_TEMP/cache-built-paths"
-          cachix push nirlvy < "$RUNNER_TEMP/cache-built-paths"
+          if [[ -s "$RUNNER_TEMP/cache-built-paths" ]]; then
+            cachix push nirlvy < "$RUNNER_TEMP/cache-built-paths"
+          fi

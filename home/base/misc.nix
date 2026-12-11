@@ -1,14 +1,4 @@
 {
-  programs.ssh = {
-    enable = true;
-    enableDefaultConfig = false;
-    includes = [ "config.local" ];
-    settings."github.com" = {
-      HostName = "ssh.github.com";
-      Port = 443;
-    };
-  };
-
   xdg.configFile = {
     "condarc".text = ''
       channels:
