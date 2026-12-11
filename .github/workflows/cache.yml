@@ -56,9 +56,9 @@ jobs:
       - name: Build binary cache targets
         run: |
           nix build --no-write-lock-file --no-link --keep-going --print-out-paths --impure \
-            --expr 'builtins.attrValues (import ./ci/cache-targets.nix {
+            --expr '(import ./ci/cache-targets.nix {
               flake = builtins.getFlake (toString ./.);
-            })' > "$RUNNER_TEMP/cache-built-paths"
+            }).packages' > "$RUNNER_TEMP/cache-built-paths"
 
       - name: Validate Noctalia configuration
         run: |
