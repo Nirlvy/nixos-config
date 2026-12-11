@@ -56,65 +56,34 @@
                 self.nixosModules.vps
                 self.nixosModules.vps-gce
                 {
-                  image.modules.google-compute = { lib, pkgs, ... }:
-                    let
-                      lock = builtins.fromJSON (builtins.readFile ./flake.lock);
-                      # Rebase follows paths from the repository root onto its new input.
-                      nodes = lib.mapAttrs (_: node: node // lib.optionalAttrs (node ? inputs) {
-                        inputs = lib.mapAttrs (_: value:
-                          if builtins.isList value then [ "vps-config" ] ++ value else value
-                        ) node.inputs;
-                      }) lock.nodes;
-                      github = {
-                        type = "github";
-                        owner = "Nirlvy";
-                        repo = "nixos-config";
-                      };
-                      localLock = builtins.toJSON {
-                        inherit (lock) version;
-                        root = "root";
-                        nodes = builtins.removeAttrs nodes [ lock.root ] // {
-                          root.inputs.vps-config = "vps-config";
-                          vps-config = nodes.${lock.root} // {
-                            original = github;
-                            locked = github // { inherit (self) rev narHash; }
-                              // lib.optionalAttrs (self ? lastModified) { inherit (self) lastModified; };
-                          };
-                        };
-                      };
-                    in
-                    {
-                      virtualisation.googleComputeImage.contents = [
-                        {
-                          source = pkgs.writeText "vps-flake.nix" ''
-                            {
-                              inputs.vps-config.url = "github:Nirlvy/nixos-config";
-                              outputs = { vps-config, ... }: {
-                                nixosConfigurations.vps = vps-config.inputs.nixpkgs.lib.nixosSystem {
-                                  system = "${system}";
-                                  modules = [
-                                    vps-config.nixosModules.vps
-                                    vps-config.nixosModules.vps-gce
-                                    ./local.nix
-                                  ];
-                                };
+                  image.modules.google-compute = { pkgs, ... }: {
+                    virtualisation.googleComputeImage.contents = [
+                      {
+                        source = pkgs.writeText "vps-flake.nix" ''
+                          {
+                            inputs.vps-config.url = "github:Nirlvy/nixos-config/main";
+                            outputs = { vps-config, ... }: {
+                              nixosConfigurations.vps = vps-config.inputs.nixpkgs.lib.nixosSystem {
+                                system = "${system}";
+                                modules = [
+                                  vps-config.nixosModules.vps
+                                  vps-config.nixosModules.vps-gce
+                                  ./local.nix
+                                ];
                               };
-                            }
-                          '';
-                          target = "/etc/nixos/flake.nix";
-                          mode = "0644";
-                        }
-                        {
-                          source = pkgs.writeText "vps-local.nix" "{}";
-                          target = "/etc/nixos/local.nix";
-                          mode = "0644";
-                        }
-                      ] ++ lib.optional (self ? rev && self ? narHash) {
-                        source = pkgs.writeText "vps-flake.lock" localLock;
-                        target = "/etc/nixos/flake.lock";
+                            };
+                          }
+                        '';
+                        target = "/etc/nixos/flake.nix";
                         mode = "0644";
-                      };
-                    };
+                      }
+                      {
+                        source = pkgs.writeText "vps-local.nix" "{}";
+                        target = "/etc/nixos/local.nix";
+                        mode = "0644";
+                      }
+                    ];
+                  };
                 }
               ];
             }).config.system.build.images.google-compute;

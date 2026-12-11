@@ -8,7 +8,7 @@
 
 ```nix
 {
-  inputs.vps-config.url = "github:Nirlvy/nixos-config";
+  inputs.vps-config.url = "github:Nirlvy/nixos-config/main";
   outputs = { vps-config, ... }: {
     nixosConfigurations.vps = vps-config.inputs.nixpkgs.lib.nixosSystem {
       system = "x86_64-linux";
@@ -46,7 +46,7 @@ sudo nixos-rebuild switch --flake /etc/nixos#vps
 
 通过 GitHub Actions 的 **Build VPS GCE image** 手动构建 `vps-gce.raw.tar.gz`，将产物上传至 Cloud Storage 并创建 GCE 自定义镜像；以该镜像创建启动盘。镜像默认为 ext4 根分区，由官方模块自动扩展分区与文件系统，所有普通目录共享启动盘空间。
 
-新镜像已包含 `/etc/nixos/flake.nix` 和空的 `local.nix`，GitHub Actions 通过已发布的提交 SHA 构建，并附带匹配的 `flake.lock`；不内嵌仓库源码。本地干净工作区仅在存在 `rev` 和 `narHash` 时生成锁文件；未提交或未发布的本地构建只供测试，不用于生产部署。
+新镜像仅包含 `/etc/nixos/flake.nix` 和空的 `local.nix`，不内嵌源码或额外生成锁文件。首次重建读取主仓库 main 的最新版本，由 Nix 自动生成本机锁文件；后续通过上述更新命令刷新。请在 main 合并通用 VPS 模块后再使用该镜像进行重建。
 
 已有 GCE 机器升级时，在上述 Flake 的 modules 列表用 `vps-config.nixosModules.vps-gce` 替换 `./hardware-configuration.nix`（仅限现有官方 GCE 镜像磁盘布局），保留本地额外磁盘与网络设置。确认实例/项目开启 OS Login、当前账户具有登录和 sudo 权限。通过 GCE 控制台 SSH 或 `gcloud compute ssh INSTANCE --zone=ZONE --tunnel-through-iap` 恢复；为 IAP 放行 TCP 22（来源 35.235.240.0/20）。开启 OS Login 二次验证时，需要另行调整 sshd 的认证方式。
 
