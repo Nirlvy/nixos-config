@@ -1,10 +1,6 @@
 # Keeps the custom packages in pkgs/ up to date.
 #
-# What it does (see scripts/update-pkgs.py):
-#   * revision bumps in pkgs/ -> waydroid_script, sddm-sugar-candy,
-#                                StarRailGrubThemes-firefly, ttf-wps-fonts,
-#                                jetbrains-maple-mono, with hashes recomputed by
-#                                nix itself (never by hand)
+# nix-update handles revisions, releases and source hashes, including all font variants.
 #
 # This workflow only updates pkgs/, leaving flake.lock updates separate.
 #

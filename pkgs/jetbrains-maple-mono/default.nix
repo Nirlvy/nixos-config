@@ -31,29 +31,33 @@ let
     XX-XX-XX-HT = "sha256-e2VKufRF+VM2kkef54/qdaKQmNZtwKcvuz7TksQYHc0=";
     XX-XX-XX-XX = "sha256-YjrdX1SECR0+Hg94BBu61/IncPOLEZeGgLURXkECxaI=";
   };
+
+  mkVariant = variant: stdenvNoCC.mkDerivation {
+    inherit pname version;
+
+    src = fetchzip {
+      url = "https://github.com/${owner}/Fusion-JetBrainsMapleMono/releases/download/${version}/JetBrainsMapleMono-${variant}.zip";
+      sha256 = hashes.${variant};
+      stripRoot = false;
+    };
+
+    installPhase = ''
+      runHook preInstall
+
+      mkdir -p $out/share/fonts/truetype
+      install -Dm444 $src/*.ttf $out/share/fonts/truetype
+
+      runHook postInstall
+    '';
+
+    meta = {
+      description = "JetBrains Maple Mono: The free and open-source font fused with JetBrains Mono & Maple Mono";
+      homepage = "https://github.com/${owner}/Fusion-JetBrainsMapleMono";
+      license = lib.licenses.ofl;
+      platforms = lib.platforms.linux;
+    };
+  };
 in
-stdenvNoCC.mkDerivation {
-  inherit pname version;
-
-  src = fetchzip {
-    url = "https://github.com/${owner}/Fusion-JetBrainsMapleMono/releases/download/${version}/JetBrainsMapleMono-${variants}.zip";
-    sha256 = hashes.${variants};
-    stripRoot = false;
-  };
-
-  installPhase = ''
-    runHook preInstall
-
-    mkdir -p $out/share/fonts/truetype
-    install -Dm444 $src/*.ttf $out/share/fonts/truetype
-
-    runHook postInstall
-  '';
-
-  meta = {
-    description = "JetBrains Maple Mono: The free and open-source font fused with JetBrains Mono & Maple Mono";
-    homepage = "https://github.com/${owner}/Fusion-JetBrainsMapleMono";
-    license = lib.licenses.ofl;
-    platforms = lib.platforms.linux;
-  };
-}
+(mkVariant variants).overrideAttrs (_: {
+  passthru.variantPackages = lib.genAttrs (builtins.attrNames hashes) mkVariant;
+})
