@@ -1,125 +1,97 @@
-# VPS
+# VPS 部署
 
-The repository has one VPS configuration: `nixosConfigurations.vps`. Boot and disk configuration
-belong to the installed machine, not the common services. The existing
-`vps-gce-image` package includes the GCE installation layer and a local flake.
+仓库仅提供一份通用 VPS 模块（`nixosModules.vps`）。磁盘、引导、云厂商网络及公钥由机器本地配置负责；GCE 镜像继续使用官方安装模块。服务端为 Mihomo（VLESS + Vision + REALITY）、Caddy HTTPS 订阅及 EasyTier 公共发现节点，不部署 Bot。
 
-## Installation
+## 安装与升级
 
-For a fresh installation, mount the target system at `/mnt` and run
-`nixos-generate-config --root /mnt`. Put the checkout in `/mnt/etc/nixos/repo`
-and create `/mnt/etc/nixos/flake.nix` below. On an already installed NixOS
-machine, use `/etc/nixos` instead and rebuild rather than run `nixos-install`.
-
-The same setup applies to AWS and other providers. Keep the machine's actual
-disk, bootloader and provider networking settings in the local modules;
-`hardware-configuration.nix` alone may not include the bootloader.
+普通 VPS（包括 AWS）先安装 NixOS，并保留实际机器的硬件、引导及网络配置。在 `/etc/nixos/flake.nix` 中使用：
 
 ```nix
 {
-  inputs.base.url = "path:./repo";
-  outputs = { base, ... }: {
-    nixosConfigurations.vps = base.nixosConfigurations.vps.extendModules {
-      modules = [ ./hardware-configuration.nix ./local.nix ];
+  inputs.vps-config.url = "github:Nirlvy/nixos-config";
+  outputs = { vps-config, ... }: {
+    nixosConfigurations.vps = vps-config.inputs.nixpkgs.lib.nixosSystem {
+      system = "x86_64-linux";
+      modules = [
+        vps-config.nixosModules.vps
+        ./hardware-configuration.nix
+        ./local.nix
+      ];
     };
   };
 }
 ```
 
-In `local.nix`, keep the correct bootloader settings (UEFI or BIOS) and declare
-the administrator's public keys. An offline backup key provides a second login
-when the daily key is unavailable:
+在 `local.nix` 中保留实际机器的引导和网络设置，配置公钥（填写实际公钥，不要写私钥）：
 
 ```nix
 {
   users.users.vps.openssh.authorizedKeys.keys = [
-    # Paste the actual daily SSH PUBLIC key as a quoted string.
-    # Add a second public key whose private key is kept offline.
+    # 日常公钥、备用公钥
   ];
 }
 ```
 
-Install with `nixos-install --root /mnt --flake /mnt/etc/nixos#vps`. Keep the
-configuration files on the target disk; after reboot they are under `/etc/nixos`.
-Set the real administrator keys and confirm the provider recovery path before
-rebooting.
-
-### GCE images and existing GCE machines
-
-New GCE images already include the local flake with `hosts/vps/gce.nix`.
-Use the provider console or IAP to bootstrap. For an **existing GCE VM**,
-before rebuilding, keep its existing configuration and keys backed up, move
-the new checkout into `/etc/nixos/repo`, and use the local flake above with
-`modules = [ (base.outPath + "/hosts/vps/gce.nix") ];` instead. Add `./local.nix`
-to that list if declaring administrator keys there. Keep the recovery session
-open while rebuilding with the GCE disk/boot layer.
-
-## Upgrades
-
-The GCE image contains a source snapshot in `/etc/nixos/repo`, without `.git`.
-Before the first update, replace it with a real checkout and keep the snapshot
-as a backup (the `.new` and `.image` paths below must be unused):
+新装时在目标磁盘生成硬件配置（`nixos-generate-config --root /mnt`），在 `/mnt/etc/nixos` 准备上述文件，确认磁盘、引导及公钥正确后用 `nixos-install --root /mnt --flake /mnt/etc/nixos#vps` 安装。已有 NixOS 系统不要重新分区或安装，先备份配置，再执行：
 
 ```bash
-sudo git clone \
-  https://github.com/Nirlvy/nixos-config.git /etc/nixos/repo.new
-sudo mv /etc/nixos/repo /etc/nixos/repo.image
-sudo mv /etc/nixos/repo.new /etc/nixos/repo
-```
-
-Once `/etc/nixos/repo` is a Git checkout, update and rebuild using the local
-flake, which supplies the machine's disk/boot configuration:
-
-```bash
-sudo git -C /etc/nixos/repo pull --ff-only
-sudo nix flake update base --flake /etc/nixos
+sudo nix flake update vps-config --flake /etc/nixos
 sudo nixos-rebuild build --flake /etc/nixos#vps
 sudo nixos-rebuild switch --flake /etc/nixos#vps
 ```
 
-## SSH and recovery
+`--refresh` 不会更新已锁定版本。部署前检查实际系统架构；现有 GCE 镜像为 x86_64。
 
-For GCE run `bash hosts/vps/configure-gce.sh INSTANCE ZONE` from Cloud Shell to
-keep the IAP recovery rule and open the service ports. Set `SSH_SOURCE_CIDR` to the
-administrator's public IPv4 /32 if direct SSH is wanted. For other providers
-allow TCP 22 from your administrator address (and provider recovery if needed),
-TCP 80, 8443, 18443, and TCP/UDP 11010 in the provider firewall.
-When your administrator address changes, rerun the script with the new
-`SSH_SOURCE_CIDR`; it updates only this VM's dedicated direct-SSH rule.
+### GCE
 
-After entering through the existing recovery account, install the actual public
-keys for `vps` with `sudo vps-ssh-key < administrator.pub`, or
-`cat daily.pub recovery.pub | sudo vps-ssh-key`. This replaces the local
-bootstrap key file; keys declared in Nix remain. The command accepts one
-ordinary `.pub` public key per line, rejecting private keys and
-`authorized_keys` options. Verify `ssh vps@PUBLIC_IP` in a second terminal
-before closing recovery. SSH accepts public keys only, with root login disabled.
+通过 GitHub Actions 的 **Build VPS GCE image** 手动构建 `vps-gce.raw.tar.gz`，将产物上传至 Cloud Storage 并创建 GCE 自定义镜像；以该镜像创建启动盘。镜像默认为 ext4 根分区，由官方模块自动扩展分区与文件系统，所有普通目录共享启动盘空间。
 
-## Subscription
+新镜像已包含 `/etc/nixos/flake.nix` 和空的 `local.nix`，GitHub Actions 通过已发布的提交 SHA 构建，并附带匹配的 `flake.lock`；不内嵌仓库源码。本地干净工作区仅在存在 `rev` 和 `narHash` 时生成锁文件；未提交或未发布的本地构建只供测试，不用于生产部署。
 
-The proxy initializes automatically, independently of the HTTPS certificate.
-Initialization only restarts the proxy on first setup or when its credentials
-change. Public IPv4 is detected automatically; if detection fails, put the
-address in `/etc/vps/public-ip`. Run `sudo systemctl start vps-init` to check
-the address again. The optional `/etc/vps/reality-peer` sets the peer only for
-a fresh identity; existing identities are preserved.
+已有 GCE 机器升级时，在上述 Flake 的 modules 列表用 `vps-config.nixosModules.vps-gce` 替换 `./hardware-configuration.nix`（仅限现有官方 GCE 镜像磁盘布局），保留本地额外磁盘与网络设置。确认实例/项目开启 OS Login、当前账户具有登录和 sudo 权限。通过 GCE 控制台 SSH 或 `gcloud compute ssh INSTANCE --zone=ZONE --tunnel-through-iap` 恢复；为 IAP 放行 TCP 22（来源 35.235.240.0/20）。开启 OS Login 二次验证时，需要另行调整 sshd 的认证方式。
 
-Review and accept the [Let's Encrypt subscriber agreement](https://letsencrypt.org/repository/)
-before enabling automatic public-IP certificates.
-For non-GCE providers run `sudo mkdir -p /etc/vps && sudo touch /etc/vps/acme-agreed`.
-The GCE setup script already records that opt-in. Existing GCE opt-ins remain valid.
-Run `sudo systemctl start vps-subscription-acme.service` to issue now, then
-`sudo vps-sub` to print the complete HTTPS link. It is a credential: do not
-publish it. Renewal and initialization also run automatically. An IP change
-preserves the UUID/key/token but requires a certificate for the new address
-and importing the new subscription URL.
+### AWS / 其他 VPS
 
-Check failures with `systemctl status vps-init vps-vless vps-subscription-acme vps-subscription`.
-Back up `/var/lib/vps-credentials` securely; never put it in Git. After restoring
-credentials and certificates, run `sudo systemctl restart vps-vless vps-subscription`
-so both services reload their `LoadCredential` files.
+EC2 可使用官方 NixOS AMI 并保留 Amazon 平台模块及硬件配置；Lightsail 没有直接导入本仓库 GCE 镜像的入口，可在备份后通过支持 Lightsail 的 NixOS 安装/转换工具安装。普通 VPS 采用服务商支持的安装方式。不要将 GCE 的磁盘和 guest agent 配置直接用于其他厂商。保留原有控制台或救援入口，确认新公钥登录后再退出恢复会话。
 
-EasyTier on the server is a public discovery node with data relay disabled.
-Client network names/keys stay unchanged; configure the VPS as a shared peer.
-Verify direct connectivity, as peers that cannot establish a direct path will
-not be able to use this server as a data relay.
+## 公网与 SSH
+
+建议绑定静态公网 IPv4。云厂商的安全组/外部防火墙在控制台手动配置：
+
+| 端口 | 用途 |
+| --- | --- |
+| TCP 22 | SSH，仅管理员来源 IP（另保留厂商恢复入口） |
+| TCP 80 | ACME HTTP-01 验证 |
+| TCP 8443 | HTTPS 订阅 |
+| TCP 18443 | 个人代理 |
+| TCP/UDP 11010 | EasyTier 发现 |
+
+系统防火墙和 Fail2ban 始终开启。SSH 仅允许公钥，禁止 root 远程登录。若旧配置使用 `/etc/vps/authorized_keys/vps`，升级前把实际公钥迁入 `local.nix` 或用户标准 `~/.ssh/authorized_keys`（正确的用户所有权，目录 0700、文件 0600）。保留现有恢复会话，另开终端确认 `ssh vps@公网IP` 正常后再关闭；不要直接删除仍在使用的公钥。
+
+## 订阅
+
+代理身份首次启动离线生成，存于 `/var/lib/vps-credentials`，重启、换 IP 和系统更新时不重新生成。已存在的完整旧凭据直接复用，旧 JSON 中的 IP 字段不再使用。可在首次生成前通过 `/etc/vps/reality-peer` 指定 REALITY 对端名称。
+
+在云控制台确认真实公网入站 IPv4（`curl -4 https://api.ipify.org` 仅供辅助确认出站 IP）。阅读并同意 [Let's Encrypt 服务协议](https://letsencrypt.org/repository/) 后，写入真实地址；此文件即启用 ACME 的明确开关：
+
+```bash
+sudo mkdir -p /etc/vps
+echo '实际公网IPv4' | sudo tee /etc/vps/public-ip
+sudo systemctl restart vps-subscription
+sudo vps-sub
+```
+
+Caddy 通过公网 TCP 80 自动签发及续期短期 IP 证书，订阅从 TCP 8443 提供。首次签发尚未成功时，`vps-sub` 会提示未就绪；查看日志，确认后重新查询。查询命令通过回环访问校验公网 IP 的证书及 HTTP 200，外部防火墙是否可达还需在客户端确认。远程可用 `ssh -t vps@公网IP sudo vps-sub`。订阅链接含认证令牌，不要公开。
+
+更换 IP 时修改 `/etc/vps/public-ip` 并重启 `vps-subscription`，在客户端重新导入地址即可。不需要云 metadata 或周期 IP 探测。
+
+## 故障与备份
+
+```bash
+systemctl status vps-init vps-vless vps-subscription vps-easytier-discovery
+journalctl -u vps-subscription -b
+```
+
+安全备份 `/var/lib/vps-credentials`（三份身份文件必须配套）、Caddy 持久状态（`/var/lib/private/vps-subscription`，如存在）及本地 NixOS 配置。恢复凭据前停止代理和订阅；恢复后重启 `vps-init`，再启动代理及订阅。旧版证书、certbot 状态和 pending 文件不再使用，确认新证书正常后可按需清理。不要把秘密写入 Git 或 Nix store。初始化发现旧目录残缺时会明确报错，应恢复完整备份，不要直接覆盖。
+
+EasyTier 服务端为无密钥公共发现节点，不转发业务数据；客户端仍使用自己的网络名和密钥，并将 VPS 添加为公共 peer。若设备无法打通直连，不会经该服务器中转实际数据。

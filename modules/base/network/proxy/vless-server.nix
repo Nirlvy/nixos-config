@@ -5,8 +5,9 @@
 }:
 let
   vlessPort = 18443;
-  nodeFile = "/var/lib/vps-credentials/vless-node.json";
-  keyFile = "/var/lib/vps-credentials/reality-private-key";
+  credentials = "/var/lib/vps-credentials";
+  nodeFile = "${credentials}/vless-node.json";
+  keyFile = "${credentials}/reality-private-key";
   # Destination checks are enforced by both Mihomo rules and systemd.
   deniedIPv4 = [
     "0.0.0.0/8"
@@ -106,12 +107,70 @@ let
 in
 {
   networking.firewall.allowedTCPPorts = [ vlessPort ];
+
+  systemd.services.vps-init = {
+    description = "Initialize persistent proxy credentials";
+    path = with pkgs; [ coreutils gnused jq mihomo openssl ];
+    serviceConfig = {
+      Type = "oneshot";
+      RemainAfterExit = true;
+      UMask = "0077";
+    };
+    script = ''
+      set -euo pipefail
+      dir=${credentials}
+      validate() {
+        jq -es --rawfile private "$1/reality-private-key" --rawfile token "$1/subscription-token" '
+          def matches($pattern): type == "string" and test($pattern);
+          length == 1 and (.[0] | (.uuid | matches("\\A[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}\\z"))
+          and (.shortId | matches("\\A[0-9a-fA-F]{16}\\z"))
+          and (.publicKey | matches("\\A[A-Za-z0-9_-]{43}\\z"))
+          and (.serverName | matches("\\A[A-Za-z0-9][A-Za-z0-9.-]*[.][A-Za-z]{2,63}\\z"))
+          and ($private | rtrimstr("\n") | matches("\\A[A-Za-z0-9_-]{43}\\z"))
+          and ($token | rtrimstr("\n") | matches("\\A[0-9a-f]{64}\\z")))
+        ' "$1/vless-node.json" >/dev/null || return 1
+        # RFC 8410 PKCS#8 wrapper for the stored raw X25519 private key.
+        local public
+        public=$(
+          { printf '\x30\x2e\x02\x01\x00\x30\x05\x06\x03\x2b\x65\x6e\x04\x22\x04\x20'
+            { tr -d '\n' < "$1/reality-private-key"; printf '='; } | tr -- '-_' '+/' | base64 -d
+          } | openssl pkey -inform DER -pubout -outform DER | tail -c 32 \
+            | base64 -w0 | tr -- '+/' '-_' | tr -d '='
+        ) || return 1
+        [[ "$public" == "$(jq -r .publicKey "$1/vless-node.json")" ]]
+      }
+      if [[ -e "$dir" || -L "$dir" ]]; then
+        if ! validate "$dir"; then
+          echo "Incomplete or invalid proxy credentials; restore a complete backup." >&2
+          exit 1
+        fi
+        chmod 0700 "$dir"
+        chmod 0600 "$dir"/{vless-node.json,reality-private-key,subscription-token}
+        exit 0
+      fi
+
+      tmp=$(mktemp -d /var/lib/.vps-credentials.XXXXXX)
+      trap 'rm -rf -- "$tmp"' EXIT
+      keys=$(mihomo generate reality-keypair)
+      printf '%s\n' "$keys" | sed -n 's/^PrivateKey: //p' > "$tmp/reality-private-key"
+      public=$(printf '%s\n' "$keys" | sed -n 's/^PublicKey: //p')
+      peer=www.microsoft.com
+      if [[ -f /etc/vps/reality-peer ]]; then
+        peer=$(cat /etc/vps/reality-peer)
+      fi
+      printf '%s\n' "$(mihomo generate uuid)" "$public" "$(openssl rand -hex 8)" "$peer" \
+        | jq -Rn '[inputs] | {uuid: .[0], publicKey: .[1], shortId: .[2], serverName: .[3]}' \
+        > "$tmp/vless-node.json"
+      openssl rand -hex 32 > "$tmp/subscription-token"
+      validate "$tmp"
+      mv -T -- "$tmp" "$dir"
+    '';
+  };
+
   systemd.services.vps-vless = networkUnit // {
     description = "Personal VLESS + REALITY proxy";
-    unitConfig.ConditionPathExists = [
-      nodeFile
-      keyFile
-    ];
+    requires = [ "vps-init.service" ];
+    after = networkUnit.after ++ [ "vps-init.service" ];
     serviceConfig = hardening // {
       ExecStart = vlessStart;
       RuntimeDirectory = "vps-vless";

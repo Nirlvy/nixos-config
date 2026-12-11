@@ -21,7 +21,8 @@ jobs:
           test -c /dev/kvm
           # The Nix daemon's build users need access on this ephemeral runner.
           sudo chmod a+rw /dev/kvm
-          image=$(nix build --no-write-lock-file --no-link --print-out-paths .#vps-gce-image)
+          # Use the GitHub fetcher so the embedded lock has the exact published source hash.
+          image=$(nix build --no-write-lock-file --no-link --print-out-paths "github:$GITHUB_REPOSITORY/$GITHUB_SHA#vps-gce-image")
           cp -- "$image"/*.raw.tar.gz "$RUNNER_TEMP/vps-gce.raw.tar.gz"
       - uses: actions/upload-artifact@v7
         with:
