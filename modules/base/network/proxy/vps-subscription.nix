@@ -100,7 +100,7 @@ in
 
   systemd.services.vps-subscription = {
     description = "HTTPS Mihomo subscription";
-    wantedBy = [ "multi-user.target" ];
+    # vps-init starts this only after validating the certificate for the current address.
     wants = [ "network-online.target" ];
     after = [ "network-online.target" ];
     unitConfig.ConditionPathExists = builtins.attrValues credentials;

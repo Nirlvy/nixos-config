@@ -3,8 +3,8 @@
 # this VM into Let's Encrypt's subscriber agreement for public IP certificates.
 set -euo pipefail
 
-if [[ $# -lt 2 || $# -gt 3 ]]; then
-  echo "Usage: $0 INSTANCE ZONE [REALITY_PEER]" >&2
+if [[ $# -ne 2 ]]; then
+  echo "Usage: $0 INSTANCE ZONE" >&2
   exit 2
 fi
 # Optional direct SSH from one administrator's public IPv4 address.
@@ -16,12 +16,6 @@ fi
 instance=$1
 zone=$2
 vm=$(gcloud compute instances describe "$instance" --zone="$zone" --format=json)
-existing_peer=$(jq -r 'first(.metadata.items[]? | select(.key == "vps-reality-peer") | .value) // "www.microsoft.com"' <<<"$vm")
-peer=${3:-$existing_peer}
-if [[ ! $peer =~ ^[[:alnum:]][[:alnum:].-]*\.[[:alpha:]]{2,63}$ ]]; then
-  echo "Invalid REALITY peer DNS name: $peer" >&2
-  exit 2
-fi
 ip=$(jq -er '.networkInterfaces[0].accessConfigs[0].natIP // empty' <<<"$vm") || {
   echo "The VM needs an external IPv4 address on nic0." >&2
   exit 1
@@ -63,15 +57,15 @@ ensure_rule "$tag-public" 0.0.0.0/0 tcp:80,tcp:8443,tcp:18443,tcp:11010,udp:1101
 if ! jq -e --arg tag "$tag" '(.tags.items // []) | index($tag) != null' <<<"$vm" >/dev/null; then
   gcloud compute instances add-tags "$instance" --zone="$zone" --tags="$tag"
 fi
-if ! jq -e --arg ip "$ip" --arg peer "$peer" '
+if ! jq -e '
     (.metadata.items // [] | from_entries) as $m
     | (($m["enable-oslogin"] // "") | ascii_upcase) == "TRUE" and
-      $m["vps-subscription-ip"] == $ip and $m["vps-reality-peer"] == $peer
+      $m["vps-acme-agreed"] == "TRUE"
   ' <<<"$vm" >/dev/null; then
-  gcloud compute instances add-metadata "$instance" --zone="$zone" \
-    --metadata="enable-oslogin=TRUE,vps-subscription-ip=$ip,vps-reality-peer=$peer"
+    gcloud compute instances add-metadata "$instance" --zone="$zone" \
+      --metadata="enable-oslogin=TRUE,vps-acme-agreed=TRUE"
 fi
 
 printf 'Configured %s (%s). To issue now on an updated image:\n' "$instance" "$ip"
 printf 'gcloud compute ssh %q --zone=%q --tunnel-through-iap --command=%q\n' \
-  "$instance" "$zone" 'sudo systemctl start vps-subscription-acme.service'
+  "$instance" "$zone" 'sudo systemctl start vps-subscription-acme.service && sudo vps-sub'

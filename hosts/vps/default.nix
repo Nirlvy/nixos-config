@@ -1,7 +1,15 @@
-{ modulesPath, pkgs, self, ... }:
+{ lib, pkgs, self, ... }:
+let
+  vpsInit = pkgs.writeShellApplication {
+    name = "vps-init";
+    runtimeInputs = with pkgs; [ curl openssl systemd ];
+    text = ''
+      exec ${pkgs.python3.withPackages (ps: [ ps.cryptography ])}/bin/python3 ${./init-proxy.py} "$@"
+    '';
+  };
+in
 {
   imports = [
-    (modulesPath + "/virtualisation/google-compute-config.nix")
     ./subscription-acme.nix
 
     ../../modules/base/memory.nix
@@ -10,14 +18,32 @@
     ../../modules/base/network/easytier-discovery.nix
   ];
 
-  # Keep the flake editable for subsequent nixos-rebuild runs on the instance.
-  image.modules.google-compute.virtualisation.googleComputeImage.contents = [
-    {
-      source = self.outPath;
-      target = "/etc/nixos";
-      mode = "u+rwX,go+rX,go-w";
-    }
-  ];
+  # The image layer supplies GCE boot, disk and recovery settings; the
+  # running host uses the same vps configuration extended by its local flake.
+  image.modules.google-compute = { pkgs, ... }: {
+    imports = [ ./gce.nix ];
+    virtualisation.googleComputeImage.contents = [
+      {
+        source = self.outPath;
+        target = "/etc/nixos/repo";
+        mode = "u+rwX,go+rX,go-w";
+      }
+      {
+        source = pkgs.writeText "vps-local-flake.nix" ''
+          {
+            inputs.base.url = "path:./repo";
+            outputs = { base, ... }: {
+              nixosConfigurations.vps = base.nixosConfigurations.vps.extendModules {
+                modules = [ (base.outPath + "/hosts/vps/gce.nix") ];
+              };
+            };
+          }
+        '';
+        target = "/etc/nixos/flake.nix";
+        mode = "0644";
+      }
+    ];
+  };
 
   networking = {
     hostName = "vps";
@@ -39,7 +65,17 @@
     firewall.enable = true;
   };
 
+  users.users.vps = {
+    isNormalUser = true;
+    extraGroups = [ "wheel" ];
+  };
+  security.sudo.extraRules = [{
+    users = [ "vps" ];
+    commands = [{ command = "ALL"; options = [ "NOPASSWD" ]; }];
+  }];
+
   services.openssh = {
+    authorizedKeysFiles = [ "/etc/vps/authorized_keys/%u" ];
     enable = true;
     openFirewall = true;
     settings = {
@@ -52,8 +88,6 @@
 
   services.fail2ban = {
     enable = true;
-    # IAP shares its source addresses across users. Keep this recovery path available.
-    ignoreIP = [ "35.235.240.0/20" ];
     jails.sshd.settings = {
       enabled = true;
       findtime = "10m";
@@ -72,14 +106,44 @@
     curl
     htop
     iproute2
+    vpsInit
     (writeShellApplication {
-      name = "vps-init";
-      runtimeInputs = [ openssl systemd ];
+      name = "vps-sub";
       text = ''
-        exec ${python3.withPackages (ps: [ ps.cryptography ])}/bin/python3 ${./init-proxy.py} "$@"
+        exec ${lib.getExe vpsInit} url
+      '';
+    })
+    (writeShellApplication {
+      name = "vps-ssh-key";
+      runtimeInputs = [ openssh coreutils ];
+      text = ''
+        if [[ $EUID != 0 ]]; then
+          echo "Run as root; supply the administrator's PUBLIC key(s) on stdin." >&2
+          exit 1
+        fi
+        umask 077
+        key=$(mktemp)
+        trap 'rm -f "$key"' EXIT
+        cat > "$key"
+        ssh-keygen -lf "$key" >/dev/null
+        install -d -m 0755 /etc/vps/authorized_keys
+        install -m 0644 "$key" /etc/vps/authorized_keys/vps.new
+        mv -f /etc/vps/authorized_keys/vps.new /etc/vps/authorized_keys/vps
       '';
     })
   ];
+
+  systemd.services.vps-init = {
+    description = "Initialize the VPS proxy independently of HTTPS";
+    wantedBy = [ "multi-user.target" ];
+    wants = [ "network-online.target" ];
+    after = [ "network-online.target" ];
+    serviceConfig = {
+      Type = "oneshot";
+      ExecStart = "${lib.getExe vpsInit} prepare";
+      UMask = "0077";
+    };
+  };
 
   # First NixOS installation of this host, not the Debian compatibility version.
   system.stateVersion = "26.05";
