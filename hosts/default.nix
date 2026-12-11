@@ -4,13 +4,14 @@
     let
       nixosSystem = inputs.nixpkgs.lib.nixosSystem;
       mod = "${self}/modules";
-      pkgsUnstable = import inputs.nixpkgs-unstable {
-        system = "x86_64-linux";
-        config.allowUnfree = true;
-      };
+      # pkgsUnstable = import inputs.nixpkgs-unstable {
+      #   system = "x86_64-linux";
+      #   config.allowUnfree = true;
+      # };
 
       specialArgs = {
-        inherit self inputs pkgsUnstable;
+        inherit self inputs;
+        # inherit pkgsUnstable;
       };
 
       sharedModules = with inputs; [
@@ -32,7 +33,6 @@
         "${mod}/base/nix.nix"
 
         "${self}/secrets"
-        "${self}/self-module"
       ];
     in
     {

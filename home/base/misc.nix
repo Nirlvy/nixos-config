@@ -1,15 +1,11 @@
 {
-  home.file = {
-    ".ssh/config.bak" = {
-      text = ''
-        Host github.com
-          Hostname ssh.github.com
-          Port 443
-      '';
-      onChange = ''
-        cp $HOME/.ssh/config.bak $HOME/.ssh/config
-        chmod u+w $HOME/.ssh/config
-      '';
+  programs.ssh = {
+    enable = true;
+    enableDefaultConfig = false;
+    includes = [ "config.local" ];
+    settings."github.com" = {
+      HostName = "ssh.github.com";
+      Port = 443;
     };
   };
 
@@ -33,29 +29,29 @@
         simpleitk: https://mirrors.tuna.tsinghua.edu.cn/anaconda/cloud
     '';
 
-    "mako/config".text = ''
-      text-color=#dedede
-      background-color=#383c4a
-      border-color=#8db5ca
-      default-timeout=5000
-      font=Noto Sans CJK SC 12
-      border-radius=8
-      border-size=2
-      width=350
-      height=300
-      anchor=top-right
-      text-alignment=center
-      padding=18
-
-      [urgency=high]
-      border-color=#4f6580
-      default-timeout=0
-      border-size=5
-      layer=overlay
-
-      [mode=dnd]
-      invisible=1
-    '';
+    # "mako/config".text = ''
+    #   text-color=#dedede
+    #   background-color=#383c4a
+    #   border-color=#8db5ca
+    #   default-timeout=5000
+    #   font=Noto Sans CJK SC 12
+    #   border-radius=8
+    #   border-size=2
+    #   width=350
+    #   height=300
+    #   anchor=top-right
+    #   text-alignment=center
+    #   padding=18
+    #
+    #   [urgency=high]
+    #   border-color=#4f6580
+    #   default-timeout=0
+    #   border-size=5
+    #   layer=overlay
+    #
+    #   [mode=dnd]
+    #   invisible=1
+    # '';
 
     # touch it manually
     # "nix/nix.conf".text = ''

@@ -1,4 +1,4 @@
-{ pkgs, pkgsUnstable, ... }:
+{ pkgs, ... }:
 {
   home.packages =
     with pkgs;
@@ -20,8 +20,7 @@
       zed-editor
 
       # qjournalctl
-    ]
-    ++ (with pkgsUnstable; [
       chatgpt
-    ]);
+    ];
+  # To use master again, re-enable pkgsUnstable in the host and Flake inputs.
 }

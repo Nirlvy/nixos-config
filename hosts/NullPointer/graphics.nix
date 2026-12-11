@@ -1,6 +1,21 @@
-{ pkgs, ... }:
+{ config, lib, pkgs, ... }:
 {
-  programs.nvidia.enable = true;
+  boot.kernelParams = [ "nvidia-drm.fbdev=1" ];
+  hardware.nvidia = {
+    dynamicBoost.enable = false;
+    modesetting.enable = true;
+    powerManagement.enable = true;
+    powerManagement.finegrained = false;
+    open = true;
+    nvidiaSettings = false;
+    package = config.boot.kernelPackages.nvidiaPackages.beta;
+    prime = {
+      sync.enable = false;
+      intelBusId = "PCI:0:2:0";
+      nvidiaBusId = "PCI:1:0:0";
+    };
+  };
+  hardware.nvidia-container-toolkit.enable = true;
 
   hardware.graphics = {
     enable = true;
@@ -15,9 +30,9 @@
     extraPackages32 = with pkgs.pkgsi686Linux; [ intel-vaapi-driver ];
   };
 
-  services.xserver.videoDrivers = [ "modesetting" ];
+  services.xserver.videoDrivers = [ "modesetting" "nvidia" ];
 
-  environment.sessionVariables = {
-    LIBVA_DRIVER_NAME = "iHD";
-  }; # Force intel-media-driver
+  environment.systemPackages = [ pkgs.nvtopPackages.full ];
+  # Preserve the previous custom NVIDIA module's effective override.
+  environment.sessionVariables.LIBVA_DRIVER_NAME = lib.mkForce "nvidia";
 }

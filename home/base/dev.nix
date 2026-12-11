@@ -14,12 +14,12 @@
 
     # lua
     # lua
-    lua-language-server
-    stylua
+    # lua-language-server
+    # stylua
 
     # nix
-    nil
-    nixd
+    # nil
+    # nixd
     nixfmt
     nixfmt-tree
 
@@ -33,7 +33,7 @@
 
     # python
     ruff
-    pyrefly
+    # pyrefly
     python3
     uv
 
