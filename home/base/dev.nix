@@ -19,7 +19,7 @@
 
     # nix
     # nil
-    # nixd
+    nixd
     nixfmt
     nixfmt-tree
 
@@ -33,7 +33,7 @@
 
     # python
     ruff
-    # pyrefly
+    pyrefly
     python3
     uv
 

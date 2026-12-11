@@ -8,7 +8,7 @@
     # ./fuzzel.nix
     ./packages.nix
     ./theme.nix
-    ./wayland-pipewire-idle-inhibit.nix
+    # ./wayland-pipewire-idle-inhibit.nix
   ];
 
   home.file."Pictures/pic".source = ./pic;

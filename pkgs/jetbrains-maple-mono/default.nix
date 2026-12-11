@@ -14,21 +14,21 @@ let
   # NL: No Ligatures
   # HT: Hinted (for low resolution displays)
   hashes = {
-    NF-NR-NL-HT = "du5dc4DVDenW+g13ls5EZQ8RpKqY5RAwzDNpx9ZivBk=";
-    NF-NR-NL-XX = "tANvI3mFt5LbXNFvlEr59cZOr8Rh7TyfHg0nT4mOe6M=";
-    NF-NR-XX-HT = "x9caOc9abE+ChrnwCXg+pPnKktWvbino1me45l6l+Jo=";
-    NF-NR-XX-XX = "tGPhMFdROMG0dwR76VQoJHPfaH6WhEsRcLy3PgAXy+c=";
-    NF-XX-NL-HT = "FRApSzpO5r1oaAxpP7IPGXns5XsRsQYevbh8fMiIsag=";
-    NF-XX-NL-XX = "VOZROLLJejVg2iXLXopiOhZnNc+xX8P4qTPZ7B+VKFM=";
-    NF-XX-XX-HT = "kqF1zaT23HWtuDAI7gFJa9IeKgJgUnGdpWsf2XuoEVc=";
-    NF-XX-XX-XX = "Pf/JAGurpwfKxhgmB1z6rJFjDAuSP5ZnRi1T1xfFtdM=";
-    XX-NR-NL-HT = "yemhxhJyMVrTLHJyeI1zazp6Evng3UGSmcbhsPsSoAs=";
-    XX-NR-NL-XX = "pc4cYrIiuOQA7kwNjZXn6TP0UIgdDMo5+P6ZoId7+n4=";
-    XX-NR-XX-HT = "P1omEeLdtqnYaHn6k5V1TeegHuGlCvxUCvYcrjnxnfA=";
-    XX-NR-XX-XX = "kNJAavmwkLoh2V8fsCbAB37M7634R6N27gUeHL3kDNQ=";
-    XX-XX-NL-HT = "DgDT7tzpwOeYpweJThudJaX5TfHGt+RjYS7Ca5tCKV4=";
-    XX-XX-NL-XX = "OkPZir12moTOxvfLgncqCc+DdrJtjMQUI2vl9sS/tQM=";
-    XX-XX-XX-HT = "YMEOptwFpUkVvAmy1lQ+vAKfSGEO/xbYD+keUEqCc3I=";
+    NF-NR-NL-HT = "sha256-qwU7z1/Rw0Q16lzSpYVtGWK2CZbn9gZjwsMFcdQf40A=";
+    NF-NR-NL-XX = "sha256-RRHMcd7Y/WX9EqYY71moYyvqUe3Rcvb4/9OEt1mJj/o=";
+    NF-NR-XX-HT = "sha256-hncB/T6QMzMcGXEghmr+hVlA04UmkWx/hbCd0dCdRps=";
+    NF-NR-XX-XX = "sha256-7naXf/ALzRAhoPxtGSC1pnr8uJoYgmIGo3tlafoIfJc=";
+    NF-XX-NL-HT = "sha256-AbBbwzRhOaF1XqNwRCDb07fAFhoBKVIzdJXsDbKLroI=";
+    NF-XX-NL-XX = "sha256-iubUludWxGPuW7/DUuh3LInIiYCreJt5KwpSebKIUyY=";
+    NF-XX-XX-HT = "sha256-flAFyKOkT2E1DzKBqwm54u1BFtHVJZzZSDxqjnfGjBA=";
+    NF-XX-XX-XX = "sha256-leYhfV9pTZKHHZ8nneAEbA8vjRoLefamywwFyMslFAM=";
+    XX-NR-NL-HT = "sha256-bXtmGIMscwEimalULq7ZtTSUJ/pti54JWLNtnRjt78U=";
+    XX-NR-NL-XX = "sha256-HzEZg3oaLyuaWPqeTRtAjVnhJ4VPxV+3cPONf4OeQ0s=";
+    XX-NR-XX-HT = "sha256-9x10r8tdCisqOdf2LtO/TEY2LmyI8PTSmjFzi0ML3Zo=";
+    XX-NR-XX-XX = "sha256-ThutNbM54wRsqFbqQPHZeENbypUur7xKeFAnI08oSfI=";
+    XX-XX-NL-HT = "sha256-ndwB5i/+gXAQ9oLRRLXrcwj4FTvDfFq6BI7N1dzHB4Y=";
+    XX-XX-NL-XX = "sha256-TIhtwkufqQTveoOHVGsB/QrUJlwbBhpjf1+zFOsfEek=";
+    XX-XX-XX-HT = "sha256-e2VKufRF+VM2kkef54/qdaKQmNZtwKcvuz7TksQYHc0=";
     XX-XX-XX-XX = "sha256-YjrdX1SECR0+Hg94BBu61/IncPOLEZeGgLURXkECxaI=";
   };
 in

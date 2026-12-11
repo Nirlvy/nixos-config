@@ -12,8 +12,6 @@
       withRuby = false;
       extraPackages = with pkgs; [
         gcc
-        nixd
-        pyrefly
       ];
     };
   };

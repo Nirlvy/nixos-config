@@ -1,5 +1,7 @@
 { lib, pkgs, ... }:
 {
+  home.packages = [ pkgs.cliphist ];
+
   programs.waybar = {
     enable = true;
     style = ./style.css;
