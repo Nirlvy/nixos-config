@@ -1,10 +1,8 @@
 { lib, pkgs, ... }:
 let
-  mesh = import ./easytier-network.nix;
   easytierPort = 11010;
   configFile = (pkgs.formats.toml { }).generate "vps-discovery.toml" {
     instance_name = "vps-discovery";
-    network_identity = mesh.identity;
     listeners = [
       "tcp://0.0.0.0:${toString easytierPort}"
       "udp://0.0.0.0:${toString easytierPort}"
@@ -12,7 +10,9 @@ let
     dhcp = false;
     flags = {
       no_tun = true;
-      private_mode = true;
+      private_mode = false;
+      relay_network_whitelist = "";
+      relay_all_peer_rpc = true;
       disable_relay_data = true;
       disable_upnp = true;
       enable_encryption = true;
@@ -45,7 +45,7 @@ in
   networking.firewall.allowedTCPPorts = [ easytierPort ];
   networking.firewall.allowedUDPPorts = [ easytierPort ];
   systemd.services.vps-easytier-discovery = networkUnit // {
-    description = "EasyTier discovery for the Runtime network (no data relay)";
+    description = "EasyTier public discovery (no data relay)";
     environment.ET_CONSOLE_LOG_LEVEL = "warn";
     serviceConfig = hardening // {
       ExecStart = lib.escapeShellArgs [
@@ -57,6 +57,8 @@ in
         "--rpc-portal-whitelist"
         "127.0.0.1"
       ];
+      MemoryMax = "160M";
+      TasksMax = 64;
       StateDirectory = "vps-easytier";
       StateDirectoryMode = "0700";
       WorkingDirectory = "/var/lib/vps-easytier";

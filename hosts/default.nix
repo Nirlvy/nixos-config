@@ -1,5 +1,10 @@
 { self, inputs, ... }:
 {
+  flake.nixosModules = {
+    vps = ./vps;
+    vps-gce = ./vps/gce.nix;
+  };
+
   flake.nixosConfigurations =
     let
       nixosSystem = inputs.nixpkgs.lib.nixosSystem;
@@ -63,12 +68,6 @@
       #   ]
       #   ++ sharedModules;
       # };
-
-      vps = nixosSystem {
-        system = "x86_64-linux";
-        specialArgs = { inherit self; };
-        modules = [ ./vps ];
-      };
 
       Runtime = nixosSystem {
         system = "x86_64-linux";

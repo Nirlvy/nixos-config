@@ -1,22 +1,10 @@
-{ modulesPath, pkgs, self, ... }:
+{ lib, pkgs, ... }:
 {
   imports = [
-    (modulesPath + "/virtualisation/google-compute-config.nix")
-    ./subscription-acme.nix
-
     ../../modules/base/memory.nix
     ../../modules/base/network/proxy/vless-server.nix
     ../../modules/base/network/proxy/vps-subscription.nix
     ../../modules/base/network/easytier-discovery.nix
-  ];
-
-  # Keep the flake editable for subsequent nixos-rebuild runs on the instance.
-  image.modules.google-compute.virtualisation.googleComputeImage.contents = [
-    {
-      source = self.outPath;
-      target = "/etc/nixos";
-      mode = "u+rwX,go+rX,go-w";
-    }
   ];
 
   networking = {
@@ -39,6 +27,15 @@
     firewall.enable = true;
   };
 
+  users.users.vps = {
+    isNormalUser = true;
+    extraGroups = [ "wheel" ];
+  };
+  security.sudo.extraRules = [{
+    users = [ "vps" ];
+    commands = [{ command = "ALL"; options = [ "NOPASSWD" ]; }];
+  }];
+
   services.openssh = {
     enable = true;
     openFirewall = true;
@@ -52,8 +49,6 @@
 
   services.fail2ban = {
     enable = true;
-    # IAP shares its source addresses across users. Keep this recovery path available.
-    ignoreIP = [ "35.235.240.0/20" ];
     jails.sshd.settings = {
       enabled = true;
       findtime = "10m";
@@ -72,15 +67,8 @@
     curl
     htop
     iproute2
-    (writeShellApplication {
-      name = "vps-init";
-      runtimeInputs = [ openssl systemd ];
-      text = ''
-        exec ${python3.withPackages (ps: [ ps.cryptography ])}/bin/python3 ${./init-proxy.py} "$@"
-      '';
-    })
   ];
 
   # First NixOS installation of this host, not the Debian compatibility version.
-  system.stateVersion = "26.05";
+  system.stateVersion = lib.mkDefault "26.05";
 }

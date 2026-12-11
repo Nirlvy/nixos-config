@@ -40,9 +40,21 @@ jobs:
       - name: Evaluate Runtime system closure
         run: nix eval --no-write-lock-file --raw .#nixosConfigurations.Runtime.config.system.build.toplevel.drvPath
 
-      - name: Evaluate VPS system and GCE image
+      - name: Evaluate generic VPS and GCE image
         run: |
-          nix eval --no-write-lock-file --raw .#nixosConfigurations.vps.config.system.build.toplevel.drvPath
+          nix eval --no-write-lock-file --raw --impure --expr '
+            let flake = builtins.getFlake (toString ./.); in
+            (flake.inputs.nixpkgs.lib.nixosSystem {
+              system = "x86_64-linux";
+              modules = [
+                flake.nixosModules.vps
+                {
+                  fileSystems."/" = { device = "/dev/vda1"; fsType = "ext4"; };
+                  boot.loader.grub.device = "/dev/vda";
+                }
+              ];
+            }).config.system.build.toplevel.drvPath'
+          nix eval --no-write-lock-file --raw .#packages.x86_64-linux.vps-gce-image.passthru.config.system.build.toplevel.drvPath
           nix eval --no-write-lock-file --raw .#packages.x86_64-linux.vps-gce-image.drvPath
 
       - name: Build the Runtime closure for automated package updates
