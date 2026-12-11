@@ -14,11 +14,11 @@
 
     # lua
     # lua
-    lua-language-server
-    stylua
+    # lua-language-server
+    # stylua
 
     # nix
-    nil
+    # nil
     nixd
     nixfmt
     nixfmt-tree

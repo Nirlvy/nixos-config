@@ -1,11 +1,9 @@
-"""Offline tests for keeping source and hash pins in sync."""
-
+"""Offline tests for native updates and transactional package pins."""
 import importlib.util
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
-
 
 spec = importlib.util.spec_from_file_location(
     "update_pkgs", Path(__file__).with_name("update-pkgs.py")
@@ -20,48 +18,42 @@ class UpdatePins(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
         self.enterContext(patch.object(updater, "REPO", self.root))
-        self.pkg = self.root / "pkgs/jetbrains-maple-mono/default.nix"
+        self.pkg = self.root / "pkgs" / updater.MAPLE / "default.nix"
         self.pkg.parent.mkdir(parents=True)
+        self.pkg.write_text("old pins\n")
 
-    def revision(self, dry):
-        return updater.bump_revision(
-            "example", str(self.pkg.relative_to(self.root)), "owner", "repo",
-            hash_field="hash", dry=dry,
-        )
+    def test_native_maple_refresh_includes_all_other_variants(self):
+        with patch.object(updater, "run") as run:
+            updater.native_update(updater.MAPLE, "skip", build=True, variants=True)
+        args = run.call_args.args[0]
+        self.assertEqual(args.count("--subpackage"), 15)
+        self.assertEqual(len(set(updater.VARIANTS)), 16)
+        self.assertNotIn("variantPackages." + updater.DEFAULT_VARIANT, args)
+        for variant in updater.VARIANTS:
+            if variant != updater.DEFAULT_VARIANT:
+                self.assertIn("variantPackages." + variant, args)
+        self.assertIn("--version=skip", args)
+        self.assertIn("--build", args)
 
-    def test_revision_hash_failure_keeps_both_old_pins(self):
-        old = 'rev = "old";\nhash = "old-hash";\n'
-        self.pkg.write_text(old)
-        with patch.object(updater, "github_head_sha", return_value="new"), patch.object(
-            updater, "probe_hash", return_value=None
-        ):
-            self.assertEqual(self.revision(False), [])
-        self.assertEqual(self.pkg.read_text(), old)
+    def test_update_rolls_back_after_hash_failure(self):
+        def native(name, mode, **kwargs):
+            self.pkg.write_text("partially updated\n")
+            if mode == "skip":
+                raise RuntimeError("fetch failed")
+        with patch.object(updater, "native_update", side_effect=native):
+            with self.assertRaises(RuntimeError):
+                updater.update_package(updater.MAPLE)
+        self.assertEqual(self.pkg.read_text(), "old pins\n")
 
-    def test_revision_dry_run_probes_new_rev_and_restores_file(self):
-        old = 'rev = "old";\nhash = "old-hash";\n'
-        self.pkg.write_text(old)
+    def test_dry_run_restores_original(self):
+        with patch.object(updater, "native_update", side_effect=lambda *a, **k: self.pkg.write_text("new pins\n")):
+            self.assertTrue(updater.update_package(updater.MAPLE, dry=True))
+        self.assertEqual(self.pkg.read_text(), "old pins\n")
 
-        def probe(*args):
-            self.assertIn('rev = "new";', self.pkg.read_text())
-            return "new-hash"
-
-        with patch.object(updater, "github_head_sha", return_value="new"), patch.object(
-            updater, "probe_hash", side_effect=probe
-        ):
-            self.assertEqual(len(self.revision(True)), 2)
-            self.assertEqual(self.pkg.read_text(), old)
-            self.assertEqual(len(self.revision(False)), 2)
-        self.assertEqual(self.pkg.read_text(), 'rev = "new";\nhash = "new-hash";\n')
-
-    def test_maple_hash_failure_keeps_version_and_default_hash(self):
-        old = 'version = "v1";\nXX-XX-XX-XX = "old-hash";\n'
-        self.pkg.write_text(old)
-        with patch.object(updater, "github_latest_tag", return_value="v2"), patch.object(
-            updater, "probe_hash", return_value=None
-        ):
-            self.assertEqual(updater.update_maple(dry=False), [])
-        self.assertEqual(self.pkg.read_text(), old)
+    def test_refresh_keeps_version_check_disabled(self):
+        with patch.object(updater, "native_update") as native:
+            updater.update_package(updater.MAPLE, refresh_only=True)
+        native.assert_called_once_with(updater.MAPLE, "skip", build=True, variants=True)
 
 
 if __name__ == "__main__":

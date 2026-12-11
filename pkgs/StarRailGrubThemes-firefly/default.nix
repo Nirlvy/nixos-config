@@ -1,6 +1,7 @@
 { stdenvNoCC, fetchFromGitHub, ... }:
 stdenvNoCC.mkDerivation {
   name = "StarRailGrubThemes";
+  version = "unstable-2026-12-01";
 
   src = fetchFromGitHub {
     owner = "voidlhf";

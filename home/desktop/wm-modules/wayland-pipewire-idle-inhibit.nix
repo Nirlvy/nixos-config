@@ -11,7 +11,7 @@
       RestartSec = 10;
     };
     Install = {
-      WantedBy = [ "graphical-session.services" ];
+      WantedBy = [ "graphical-session.target" ];
     };
   };
 }
