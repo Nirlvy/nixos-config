@@ -68,9 +68,9 @@ jobs:
       - name: Evaluate Runtime system closure
         run: nix eval --no-write-lock-file --raw .#nixosConfigurations.Runtime.config.system.build.toplevel.drvPath
 
-      - name: Evaluate VPS system and GCE image
+      - name: Evaluate VPS with GCE installation layer and image
         run: |
-          nix eval --no-write-lock-file --raw .#nixosConfigurations.vps.config.system.build.toplevel.drvPath
+          nix eval --no-write-lock-file --raw .#packages.x86_64-linux.vps-gce-image.passthru.config.system.build.toplevel.drvPath
           nix eval --no-write-lock-file --raw .#packages.x86_64-linux.vps-gce-image.drvPath
 
       - name: Build the Runtime closure for automated package updates

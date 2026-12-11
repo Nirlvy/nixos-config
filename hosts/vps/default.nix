@@ -104,6 +104,7 @@ in
   services.journald.settings.Journal.SystemMaxUse = "128M";
   environment.systemPackages = with pkgs; [
     curl
+    git
     htop
     iproute2
     vpsInit
@@ -122,13 +123,21 @@ in
           exit 1
         fi
         umask 077
-        key=$(mktemp)
-        trap 'rm -f "$key"' EXIT
-        cat > "$key"
-        ssh-keygen -lf "$key" >/dev/null
         install -d -m 0755 /etc/vps/authorized_keys
-        install -m 0644 "$key" /etc/vps/authorized_keys/vps.new
-        mv -f /etc/vps/authorized_keys/vps.new /etc/vps/authorized_keys/vps
+        key=$(mktemp /etc/vps/authorized_keys/.vps.XXXXXX)
+        trap 'rm -f "$key"' EXIT
+        while IFS= read -r line || [[ -n $line ]]; do
+          [[ $line =~ ^[[:space:]]*(#|$) ]] && continue
+          if [[ ! $line =~ ^(ssh-|ecdsa-|sk-)[^[:space:]]+[[:space:]] ]] \
+            || ! ssh-keygen -lf /dev/stdin <<< "$line" >/dev/null 2>&1; then
+            echo "Expected one SSH public key per line, without options or private keys." >&2
+            exit 1
+          fi
+          printf '%s\n' "$line" >> "$key"
+        done
+        test -s "$key"
+        chmod 0644 "$key"
+        mv -f "$key" /etc/vps/authorized_keys/vps
       '';
     })
   ];

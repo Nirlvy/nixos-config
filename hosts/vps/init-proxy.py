@@ -9,6 +9,7 @@ import re
 import secrets
 import ssl
 import subprocess
+import sys
 import tempfile
 import uuid
 
@@ -16,6 +17,7 @@ from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey
 
 DIRECTORY = Path("/var/lib/vps-credentials")
 CONFIG = Path("/etc/vps")
+CA_FILE = "/etc/ssl/certs/ca-certificates.crt"
 GOOGLE = "http://169.254.169.254/computeMetadata/v1/instance"
 AWS = "http://169.254.169.254/latest"
 PEER_RE = r"[A-Za-z0-9][A-Za-z0-9.-]*\.[A-Za-z]{2,63}"
@@ -82,6 +84,8 @@ def publish(directory, stage):
         target = directory / path.name
         if not target.exists() or target.read_bytes() != path.read_bytes():
             (directory / ".subscription-restart-pending").touch(mode=0o600)
+            if path.name in ("vless-node.json", "reality-private-key"):
+                (directory / ".vless-restart-pending").touch(mode=0o600)
             os.replace(path, target)
 
 
@@ -124,7 +128,7 @@ def prepare(directory, host, peer):
 def validate_cert(host, certificate, key):
     ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER).load_cert_chain(certificate, key, password="")
     subprocess.run(
-        ["openssl", "verify", "-partial_chain", "-trusted", certificate,
+        ["openssl", "verify", "-CAfile", CA_FILE, "-untrusted", certificate,
          "-purpose", "sslserver", "-verify_ip", host, certificate],
         check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
     )
@@ -198,8 +202,15 @@ def main():
         fcntl.flock(lock, fcntl.LOCK_EX)
         if args.action == "prepare":
             prepare(DIRECTORY, detect_address(), choose_peer(DIRECTORY))
-            systemctl("start", "vps-vless.service")
-            activate_subscription(DIRECTORY)
+            pending = DIRECTORY / ".vless-restart-pending"
+            systemctl("restart" if pending.exists() else "start", "vps-vless.service")
+            pending.unlink(missing_ok=True)
+            try:
+                activate_subscription(DIRECTORY)
+            except subprocess.CalledProcessError:
+                # HTTPS failures must not block the proxy or certificate renewal.
+                print("Proxy initialized; check journalctl -u vps-subscription for HTTPS startup failure.",
+                      file=sys.stderr)
         elif args.action == "install-cert":
             install_certificate(DIRECTORY, args.certificate, args.key)
         elif args.action == "host":
