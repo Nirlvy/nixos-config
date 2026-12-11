@@ -8,15 +8,6 @@ on:
     branches: [main]
   push:
     branches: [main]
-    paths:
-      - "flake.nix"
-      - "flake.lock"
-      - "ci/**"
-      - "overlays/**"
-      - "pkgs/**"
-      - "home/desktop/wm-modules/noctalia.nix"
-      - "home/desktop/wm-modules/noctalia/**"
-      - ".github/workflows/cache.yml"
   schedule:
     - cron: "0 4 * * 0"
 
@@ -38,26 +29,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          fetch-depth: 2
           persist-credentials: false
-
-      - name: Decide whether binary cache targets need rebuilding
-        id: scope
-        env:
-          EVENT: ${{ github.event_name }}
-        run: |
-          # On a PR, HEAD is GitHub's test merge and its first parent is the base.
-          # If that parent is unavailable, build rather than skip.
-          build=true
-          if [[ "$EVENT" == pull_request ]] && git rev-parse --verify HEAD^1 >/dev/null 2>&1; then
-            if git diff --quiet HEAD^1 HEAD -- \
-              flake.nix flake.lock ci/ overlays/ pkgs/ \
-              home/desktop/wm-modules/noctalia.nix home/desktop/wm-modules/noctalia/ \
-              .github/workflows/cache.yml; then
-              build=false
-            fi
-          fi
-          echo "build=$build" >> "$GITHUB_OUTPUT"
 
       - uses: cachix/install-nix-action@v32
         with:
@@ -92,23 +64,30 @@ jobs:
           github.event.pull_request.head.ref == 'chore/update-pkgs'
         run: nix build --no-write-lock-file --no-link .#nixosConfigurations.Runtime.config.system.build.toplevel
 
-      - name: Build binary cache targets
-        if: steps.scope.outputs.build == 'true'
+      - name: Build binary cache targets used by configured hosts
         run: |
-          nix build --no-write-lock-file --no-link --keep-going --print-out-paths --impure \
-            --expr 'builtins.attrValues (import ./ci/cache-targets.nix {
+          plan="$RUNNER_TEMP/cache-plan.json"
+          nix eval --no-write-lock-file --impure --json --expr '
+            let targets = import ./ci/cache-targets.nix {
               flake = builtins.getFlake (toString ./.);
-              system = "x86_64-linux";
-            })' > "$RUNNER_TEMP/cache-built-paths"
+            }; in { inherit (targets) roots packages; }' > "$plan"
+          mapfile -t roots < <(jq -r '.roots[]' "$plan")
+          nix-store --query --requisites "${roots[@]}" | sort -u > "$RUNNER_TEMP/system-closure"
+          jq -r '.packages[]' "$plan" | sort -u > "$RUNNER_TEMP/cache-candidates"
+          mapfile -t targets < <(comm -12 "$RUNNER_TEMP/cache-candidates" "$RUNNER_TEMP/system-closure")
+          : > "$RUNNER_TEMP/cache-built-paths"
+          if (( ${#targets[@]} )); then
+            printf '%s\n' "${targets[@]}"
+            nix build --no-write-lock-file --no-link --keep-going --print-out-paths \
+              "${targets[@]/%/^*}" > "$RUNNER_TEMP/cache-built-paths"
+          fi
 
       - name: Validate Noctalia configuration
-        if: steps.scope.outputs.build == 'true'
         run: |
-          noctalia=$(nix eval --no-write-lock-file --raw --impure --expr \
+          noctalia=$(nix build --no-write-lock-file --no-link --print-out-paths --impure --expr \
             '(import ./ci/cache-targets.nix {
               flake = builtins.getFlake (toString ./.);
-              system = "x86_64-linux";
-            }).noctalia.outPath')
+            }).noctalia')
           "$noctalia/bin/noctalia" config validate home/desktop/wm-modules/noctalia/config.toml
           "$noctalia/bin/noctalia" config validate home/desktop/wm-modules/noctalia/settings.toml
           profile=$(mktemp -d)
@@ -135,5 +114,6 @@ jobs:
             echo "::error::CACHIX_AUTH_TOKEN is required to publish the cache"
             exit 1
           fi
-          test -s "$RUNNER_TEMP/cache-built-paths"
-          cachix push nirlvy < "$RUNNER_TEMP/cache-built-paths"
+          if [[ -s "$RUNNER_TEMP/cache-built-paths" ]]; then
+            cachix push nirlvy < "$RUNNER_TEMP/cache-built-paths"
+          fi

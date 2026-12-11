@@ -5,7 +5,6 @@
     pavucontrol
     playerctl
 
-    cliphist
     # mako
     wl-clipboard
     wl-shot-edit

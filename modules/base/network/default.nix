@@ -7,7 +7,6 @@
     ./hardware.nix
     ./ssh.nix
     ./easytier.nix
-    # ./tailscale.nix
   ];
 
   environment.systemPackages = with pkgs; [

@@ -12,7 +12,6 @@
       withRuby = false;
       extraPackages = with pkgs; [
         gcc
-        pyrefly
       ];
     };
   };

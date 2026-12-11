@@ -1,6 +1,7 @@
 { inputs, pkgs, ... }:
 {
   imports = [ ../. ];
+  home.packages = [ pkgs.cliphist ];
 
   home.file.".wayland-session" = {
     source = "${pkgs.hyprland}/bin/Hyprland";
