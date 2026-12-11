@@ -216,7 +216,8 @@ def main():
         elif args.action == "host":
             print(read_node(DIRECTORY)["subscriptionHost"])
         else:
-            if not certificate_ready(DIRECTORY) or subprocess.run(
+            pending = DIRECTORY / ".subscription-restart-pending"
+            if pending.exists() or not certificate_ready(DIRECTORY) or subprocess.run(
                 ["systemctl", "is-active", "--quiet", "vps-subscription.service"]
             ).returncode:
                 parser.exit(1, "Subscription is not ready; check vps-subscription-acme.service.\n")
