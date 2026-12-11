@@ -54,13 +54,73 @@ class UpdatePins(unittest.TestCase):
             self.assertEqual(len(self.revision(False)), 2)
         self.assertEqual(self.pkg.read_text(), 'rev = "new";\nhash = "new-hash";\n')
 
-    def test_maple_hash_failure_keeps_version_and_default_hash(self):
-        old = 'version = "v1";\nXX-XX-XX-XX = "old-hash";\n'
-        self.pkg.write_text(old)
+    def maple_fixture(self):
+        text = 'version = "v1";\n' + "".join(
+            f'{variant} = "old-{variant}";\n'
+            for variant in updater.MAPLE_VARIANTS
+        )
+        self.pkg.write_text(text)
+        return text
+
+    def test_maple_hash_failure_rolls_back_every_variant(self):
+        old = self.maple_fixture()
+
+        def probe(package, path, variant):
+            self.assertIn('version = "v2";', path.read_text())
+            if variant == updater.MAPLE_VARIANTS[-1]:
+                return None
+            return f"new-{variant}"
+
         with patch.object(updater, "github_latest_tag", return_value="v2"), patch.object(
-            updater, "probe_hash", return_value=None
+            updater, "probe_hash", side_effect=probe
+        ) as mocked:
+            with self.assertRaises(SystemExit):
+                updater.update_maple(dry=False)
+            self.assertEqual(mocked.call_count, 16)
+        self.assertEqual(self.pkg.read_text(), old)
+
+    def test_maple_updates_all_variants_including_existing_tag(self):
+        self.maple_fixture()
+
+        def probe(package, path, variant):
+            self.assertIn(f'variants = "{variant}"', package)
+            self.assertIn('version = "v1";', path.read_text())
+            return f"new-{variant}"
+
+        with patch.object(updater, "github_latest_tag", return_value="v1"), patch.object(
+            updater, "probe_hash", side_effect=probe
         ):
-            self.assertEqual(updater.update_maple(dry=False), [])
+            self.assertEqual(len(updater.update_maple(dry=False)), 16)
+
+        for variant in updater.MAPLE_VARIANTS:
+            self.assertIn(f'{variant} = "new-{variant}";', self.pkg.read_text())
+
+    def test_maple_dry_run_restores_version_and_all_hashes(self):
+        old = self.maple_fixture()
+        with patch.object(updater, "github_latest_tag", return_value="v2"), patch.object(
+            updater, "probe_hash", return_value="new-hash"
+        ) as mocked:
+            self.assertEqual(len(updater.update_maple(dry=True)), 17)
+            self.assertEqual(mocked.call_count, 16)
+        self.assertEqual(self.pkg.read_text(), old)
+
+    def test_maple_refresh_only_keeps_version(self):
+        self.maple_fixture()
+        with patch.object(updater, "github_latest_tag") as latest, patch.object(
+            updater, "probe_hash", return_value="new-hash"
+        ):
+            self.assertEqual(len(updater.update_maple(dry=False, refresh_only=True)), 16)
+            latest.assert_not_called()
+        self.assertIn('version = "v1";', self.pkg.read_text())
+
+    def test_probe_builds_only_the_package_source(self):
+        old = 'hash = "old-hash";\n'
+        self.pkg.write_text(old)
+        with patch.object(updater, "eval_expr", return_value="example"), patch.object(
+            updater, "nix_hash", return_value="new-hash"
+        ) as mocked:
+            self.assertEqual(updater.probe_hash("package", self.pkg, "hash"), "new-hash")
+            mocked.assert_called_once_with("(example).src", "package")
         self.assertEqual(self.pkg.read_text(), old)
 
 

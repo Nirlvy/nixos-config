@@ -140,7 +140,7 @@ def probe_hash(package: str, path: Path, field: str) -> str | None:
     original = path.read_text()
     try:
         set_field(path, field, PLACEHOLDER_HASH, dry=False)
-        return nix_hash(eval_expr(package), package)
+        return nix_hash(f"({eval_expr(package)}).src", package)
     finally:
         path.write_text(original)
 
@@ -187,58 +187,37 @@ MAPLE_VARIANTS = [
 ]
 
 
-def maple_refresh_all_hashes(*, dry: bool) -> list[str]:
-    """Recompute every variant hash (upstream re-uploads assets for a tag).
-
-    Only needed when a build says the default hash is stale; each variant costs
-    one ~150 MB download.
-    """
-    path = REPO / "pkgs/jetbrains-maple-mono/default.nix"
-    version = re.search(r'version = "([^"]+)"', path.read_text()).group(1)
-    changed = []
-    for variant in MAPLE_VARIANTS:
-        # Fetch the variant by temporarily pointing the default field at it is
-        # not possible, so fetch each variant's asset directly through a tiny
-        # throwaway expression instead.
-        expr = (
-            f"let f = {flake_ref()}; pkgs = f.inputs.nixpkgs"
-            f".legacyPackages.{SYSTEM}; in pkgs.fetchzip {{"
-            f' url = "https://github.com/SpaceTimee/Fusion-JetBrainsMapleMono/releases/download/{version}/JetBrainsMapleMono-{variant}.zip";'
-            ' sha256 = "' + PLACEHOLDER_HASH + '"; stripRoot = false; }'
-        )
-        new_hash = nix_hash(expr, f"maple[{variant}]")
-        if new_hash and set_field(path, variant, new_hash, dry=dry):
-            changed.append(f"jetbrains-maple-mono[{variant}]")
-    return changed
-
-
-def update_maple(*, dry: bool) -> list[str]:
-    """Bump the release tag and re-probe the default variant's hash.
-
-    The other 15 variants are only touched by --refresh-maple-hashes.
-    """
+def update_maple(*, dry: bool, refresh_only: bool = False) -> list[str]:
+    """Refresh every variant using its actual fetcher; publish all pins or none."""
     path = REPO / "pkgs/jetbrains-maple-mono/default.nix"
     original = path.read_text()
     old = re.search(r'version = "([^"]+)"', original).group(1)
-    new = github_latest_tag("SpaceTimee", "Fusion-JetBrainsMapleMono") or old
+    new = old if refresh_only else (
+        github_latest_tag("SpaceTimee", "Fusion-JetBrainsMapleMono") or old
+    )
     changed = []
     accept = False
     try:
         if new != old:
             set_field(path, "version", new, dry=False)
             changed.append(f"jetbrains-maple-mono {old} -> {new}")
-        new_hash = probe_hash("jetbrains-maple-mono", path, "XX-XX-XX-XX")
-        if new_hash is None:
-            sys.stderr.write("warning: maple: no hash reported, keeping previous pins\n")
-            return []
-        if set_field(path, "XX-XX-XX-XX", new_hash, dry=False):
-            changed.append("jetbrains-maple-mono[XX-XX-XX-XX]")
+
+        hashes = {}
+        for variant in MAPLE_VARIANTS:
+            package = f'jetbrains-maple-mono.override {{ variants = "{variant}"; }}'
+            new_hash = probe_hash(package, path, variant)
+            if new_hash is None:
+                raise SystemExit(f"maple: cannot verify {variant}; keeping all previous pins")
+            hashes[variant] = new_hash
+
+        for variant, new_hash in hashes.items():
+            if set_field(path, variant, new_hash, dry=False):
+                changed.append(f"jetbrains-maple-mono[{variant}]")
         accept = True
         return changed
     finally:
         if (dry or not accept) and path.read_text() != original:
             path.write_text(original)
-
 
 
 REVISION_PACKAGES = {
@@ -274,7 +253,7 @@ def main() -> int:
 
     if args.refresh_maple_hashes:
         print("== jetbrains-maple-mono: all variant hashes")
-        changed += maple_refresh_all_hashes(dry=args.dry_run)
+        changed += update_maple(dry=args.dry_run, refresh_only=True)
     else:
         if not args.no_flake_update:
             print("== nix flake update")
