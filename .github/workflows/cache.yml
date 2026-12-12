@@ -66,7 +66,11 @@ jobs:
         run: |
           nvim=$(nix build --no-write-lock-file --no-link --print-out-paths .#nixosConfigurations.Runtime.pkgs.neovim-unwrapped)
           cat > "$RUNNER_TEMP/diagnostic.lua" <<'LUA'
+          -- Run the normal config order without installing completion plugins.
+          package.loaded["blink.cmp"] = { get_lsp_capabilities = vim.lsp.protocol.make_client_capabilities }
+          dofile("home/base/editor/nvim/lua/config/lsp.lua")
           dofile("home/base/editor/nvim/lua/config/options.lua")
+          assert(vim.diagnostic.config().float.border == "rounded")
           local ns = vim.api.nvim_create_namespace("test")
           vim.diagnostic.set(ns, 0, {{ lnum = 0, col = 0, message = "test" }})
           assert(vim.diagnostic.open_float({ scope = "line" }))
