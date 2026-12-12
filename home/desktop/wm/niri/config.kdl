@@ -109,7 +109,14 @@ layout {
 
 spawn-at-startup "sh" "-c" "sleep 10 && fcitx5 -r"
 spawn-at-startup "noctalia"
-spawn-at-startup "sh" "-c" "for i in $(seq 1 60); do noctalia msg status >/dev/null 2>&1 && break; sleep 0.5; done; noctalia msg session lock"
+// An accepted request can be deferred when no output is connected.
+spawn-sh-at-startup r#"
+    timeout -k 1 15 sh -c '
+        until noctalia msg session lock >/dev/null 2>&1; do sleep 0.2; done
+        if niri msg -j outputs | jq -e "all(.[]; .current_mode == null)" >/dev/null; then exit 0; fi
+        until [ "$(loginctl show-session "${XDG_SESSION_ID:-auto}" -p LockedHint --value)" = yes ]; do sleep 0.1; done
+    ' || niri msg action quit --skip-confirmation || systemctl --user stop niri.service
+"#
 
 prefer-no-csd
 

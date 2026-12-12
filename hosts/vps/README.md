@@ -52,7 +52,9 @@ sudo nixos-rebuild switch --flake /etc/nixos#vps
 
 ### AWS / 其他 VPS
 
-EC2 可使用官方 NixOS AMI 并保留 Amazon 平台模块及硬件配置；Lightsail 没有直接导入本仓库 GCE 镜像的入口，可在备份后通过支持 Lightsail 的 NixOS 安装/转换工具安装。普通 VPS 采用服务商支持的安装方式。不要将 GCE 的磁盘和 guest agent 配置直接用于其他厂商。保留原有控制台或救援入口，确认新公钥登录后再退出恢复会话。
+EC2 使用官方 NixOS AMI 时，保留 Amazon 平台模块和硬件配置。通用模块会覆盖 AMI 的 root 公钥登录设置。**切换配置前，先在 `local.nix` 给 `vps` 用户配置日常和备用公钥**。EC2 注入给 root 的公钥不会自动复制到 `vps`。
+
+Lightsail 没有直接导入本仓库 GCE 镜像的入口，可在备份后通过支持 Lightsail 的 NixOS 安装/转换工具安装。普通 VPS 采用服务商支持的安装方式。不要将 GCE 的磁盘和 guest agent 配置直接用于其他厂商。保留原有控制台或救援入口，确认新公钥登录后再退出恢复会话。
 
 ## 公网与 SSH
 
@@ -85,6 +87,8 @@ Caddy 通过公网 TCP 80 自动签发及续期短期 IP 证书，订阅从 TCP 
 
 更换 IP 时修改 `/etc/vps/public-ip` 并重启 `vps-subscription`，在客户端重新导入地址即可。不需要云 metadata 或周期 IP 探测。
 
+订阅保留 EasyTier、服务器地址、局域网和国内直连规则。服务端仅允许 TCP 80/443，客户端明确拒绝其余 UDP，避免不支持 UDP 的节点回退到直连。支持回退的浏览器可改走 TCP，纯 UDP 应用需要单独配置。
+
 ## 故障与备份
 
 ```bash
@@ -92,6 +96,8 @@ systemctl status vps-init vps-vless vps-subscription vps-easytier-discovery
 journalctl -u vps-subscription -b
 ```
 
-安全备份 `/var/lib/vps-credentials`（三份身份文件必须配套）、Caddy 持久状态（`/var/lib/private/vps-subscription`，如存在）及本地 NixOS 配置。恢复凭据前停止代理和订阅；恢复后重启 `vps-init`，再启动代理及订阅。旧版证书、certbot 状态和 pending 文件不再使用，确认新证书正常后可按需清理。不要把秘密写入 Git 或 Nix store。初始化发现旧目录残缺时会明确报错，应恢复完整备份，不要直接覆盖。
+安全备份 `/var/lib/vps-credentials`、Caddy 持久状态（`/var/lib/private/vps-subscription`，如存在）及本地 NixOS 配置。恢复凭据前停止代理和订阅；恢复后重启 `vps-init`，再启动代理及订阅。旧版证书、certbot 状态和 pending 文件不再使用，确认新证书正常后可按需清理。不要把秘密写入 Git 或 Nix store。节点文件 `vless-node.json` 和 `reality-private-key` 必须配套。已有目录缺失这些文件时会停止初始化，不会自动重建身份。
+
+如果仅订阅令牌 `subscription-token` 缺失或损坏时，代理仍可启动。从备份恢复令牌并设置 root 所有、权限 0600 后，只需执行 `sudo systemctl restart vps-subscription` 和 `sudo vps-sub`。查询命令使用当前运行的订阅地址，地址文件位于受限的运行目录，服务停止后自动删除。
 
 EasyTier 服务端为无密钥公共发现节点，不转发业务数据；客户端仍使用自己的网络名和密钥，并将 VPS 添加为公共 peer。若设备无法打通直连，不会经该服务器中转实际数据。

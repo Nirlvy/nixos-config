@@ -24,12 +24,13 @@ in
 
       path = Path("${config.xdg.dataHome}") / "io.github.clash-verge-rev.clash-verge-rev/config.yaml"
       path.parent.mkdir(parents=True, exist_ok=True)
-      # Do not create a partial config before Verge has installed its own.
-      if not path.is_file():
-          sys.exit(0)
-      original = path.read_text(encoding="utf-8")
+      # Verge fills missing top-level keys on first launch, but does not merge tun.
+      original = path.read_text(encoding="utf-8") if path.is_file() else None
       try:
-          settings = yaml.safe_load(original)
+          settings = yaml.safe_load(original) if original is not None else {"tun": {
+              "enable": False, "stack": "gvisor", "auto-route": True, "strict-route": False,
+              "auto-detect-interface": True, "dns-hijack": ["any:53"],
+          }}
           if not isinstance(settings, dict):
               raise ValueError
           tun = settings.setdefault("tun", {})
@@ -47,7 +48,7 @@ in
           sys.exit(0)
       excluded.append(subnet)
       backup = path.with_name("config.yaml.before-easytier")
-      if not backup.exists():
+      if original is not None and not backup.exists():
           with open(backup, "x", encoding="utf-8", opener=lambda p, f: os.open(p, f, 0o600)) as b:
               b.write(original)
       with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent,
@@ -56,8 +57,14 @@ in
           try:
               f.write(yaml.safe_dump(settings, allow_unicode=True, sort_keys=False))
               f.flush()
-              os.fchmod(f.fileno(), stat.S_IMODE(path.stat().st_mode))
-              temp.replace(path)
+              if original is None:
+                  try:
+                      os.link(temp, path)
+                  except FileExistsError:
+                      pass  # Verge created its own config concurrently.
+              else:
+                  os.fchmod(f.fileno(), stat.S_IMODE(path.stat().st_mode))
+                  temp.replace(path)
           finally:
               temp.unlink(missing_ok=True)
       PY
