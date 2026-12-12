@@ -1,4 +1,8 @@
 { lib, pkgs, ... }:
+let
+  ports = { subscription = 8443; vless = 18443; };
+  guarded = "${toString ports.subscription}, ${toString ports.vless}";
+in
 {
   imports = [
     ../../modules/base/memory.nix
@@ -6,6 +10,36 @@
     ../../modules/base/network/proxy/vps-subscription.nix
     ../../modules/base/network/easytier-discovery.nix
   ];
+
+  # Keep the listener, subscription and firewall ports in sync.
+  _module.args.vpsPorts = ports;
+
+  systemd.services = lib.genAttrs [
+    "vps-vless"
+    "vps-subscription"
+    "vps-easytier-discovery"
+  ] (name: {
+    wantedBy = [ "multi-user.target" ];
+    wants = [ "network-online.target" ];
+    after = [ "network-online.target" ];
+    serviceConfig = {
+      DynamicUser = true;
+      NoNewPrivileges = true;
+      PrivateDevices = true;
+      PrivateTmp = true;
+      ProtectHome = true;
+      ProtectSystem = "strict";
+      ProtectKernelTunables = true;
+      ProtectKernelModules = true;
+      ProtectControlGroups = true;
+      CapabilityBoundingSet = lib.mkDefault "";
+      UMask = "0077";
+      Restart = "on-failure";
+      RestartSec = lib.mkDefault "5s";
+      StateDirectory = lib.mkDefault name;
+      StateDirectoryMode = "0700";
+    };
+  });
 
   networking = {
     hostName = "vps";
@@ -18,8 +52,8 @@
         content = ''
           chain guard {
             type filter hook input priority -10; policy accept;
-            tcp dport { 8443, 18443 } tcp flags & (syn | ack) == syn meter syn4 size 16384 { ip saddr timeout 30s limit rate over 60/second burst 120 packets } counter drop
-            tcp dport { 8443, 18443 } tcp flags & (syn | ack) == syn meter syn6 size 16384 { ip6 saddr timeout 30s limit rate over 60/second burst 120 packets } counter drop
+            tcp dport { ${guarded} } tcp flags & (syn | ack) == syn meter syn4 size 16384 { ip saddr timeout 30s limit rate over 60/second burst 120 packets } counter drop
+            tcp dport { ${guarded} } tcp flags & (syn | ack) == syn meter syn6 size 16384 { ip6 saddr timeout 30s limit rate over 60/second burst 120 packets } counter drop
           }
         '';
       };
@@ -43,7 +77,8 @@
       AuthenticationMethods = "publickey";
       PasswordAuthentication = false;
       KbdInteractiveAuthentication = false;
-      PermitRootLogin = "no";
+      # Override amazon-image.nix's root key login, but allow a local mkForce.
+      PermitRootLogin = lib.mkOverride 90 "no";
     };
   };
 

@@ -20,34 +20,14 @@ let
       enable_exit_node = false;
     };
   };
-  hardening = {
-    DynamicUser = true;
-    NoNewPrivileges = true;
-    PrivateDevices = true;
-    PrivateTmp = true;
-    ProtectHome = true;
-    ProtectSystem = "strict";
-    ProtectKernelTunables = true;
-    ProtectKernelModules = true;
-    ProtectControlGroups = true;
-    CapabilityBoundingSet = "";
-    UMask = "0077";
-    Restart = "on-failure";
-    RestartSec = "5s";
-  };
-  networkUnit = {
-    wantedBy = [ "multi-user.target" ];
-    wants = [ "network-online.target" ];
-    after = [ "network-online.target" ];
-  };
 in
 {
   networking.firewall.allowedTCPPorts = [ easytierPort ];
   networking.firewall.allowedUDPPorts = [ easytierPort ];
-  systemd.services.vps-easytier-discovery = networkUnit // {
+  systemd.services.vps-easytier-discovery = {
     description = "EasyTier public discovery (no data relay)";
     environment.ET_CONSOLE_LOG_LEVEL = "warn";
-    serviceConfig = hardening // {
+    serviceConfig = {
       ExecStart = lib.escapeShellArgs [
         "${pkgs.easytier}/bin/easytier-core"
         "-c"
@@ -60,7 +40,6 @@ in
       MemoryMax = "160M";
       TasksMax = 64;
       StateDirectory = "vps-easytier";
-      StateDirectoryMode = "0700";
       WorkingDirectory = "/var/lib/vps-easytier";
     };
   };

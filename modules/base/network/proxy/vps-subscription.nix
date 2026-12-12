@@ -1,23 +1,34 @@
-{ lib, pkgs, ... }:
+{ pkgs, vpsPorts, ... }:
 let
-  port = 8443;
-  credentials = {
-    "node.json" = "/var/lib/vps-credentials/vless-node.json";
-    token = "/var/lib/vps-credentials/subscription-token";
-    "public-ip" = "/etc/vps/public-ip";
+  port = toString vpsPorts.subscription;
+  template = (pkgs.formats.json { }).generate "vps-subscription.json" {
+    mode = "rule";
+    mixed-port = 7890;
+    allow-lan = false;
+    geodata-mode = true;
+    geo-auto-update = false;
+    proxies = [{
+      name = "VPS-REALITY";
+      type = "vless";
+      port = vpsPorts.vless;
+      network = "tcp";
+      flow = "xtls-rprx-vision";
+      tls = true;
+      client-fingerprint = "chrome";
+    }];
+    proxy-groups = [{ name = "VPS"; type = "select"; proxies = [ "VPS-REALITY" ]; }];
+    rules = [
+      "PROCESS-NAME,easytier-core.exe,DIRECT"
+      "PROCESS-NAME,easytier-gui.exe,DIRECT"
+      "GEOSITE,private,DIRECT"
+      "GEOSITE,cn,DIRECT"
+      "GEOIP,private,DIRECT,no-resolve"
+      "GEOIP,cn,DIRECT,no-resolve"
+      # The server only allows TCP. Never fall through to DIRECT for other UDP.
+      "NETWORK,UDP,REJECT"
+      "MATCH,VPS"
+    ];
   };
-  # Validate the address before interpolating it into the Caddyfile or a URL.
-  readIP = ''
-    read_ip() {
-      ${lib.getExe pkgs.jq} -erRs '
-        rtrimstr("\n") as $ip
-        | ($ip | split(".")) as $parts
-        | if ($parts | length) == 4 and
-            ($parts | all(.[]; test("\\A(0|[1-9][0-9]{0,2})\\z") and (tonumber <= 255)))
-          then $ip else error("Expected a public IPv4 address") end
-      ' "$1"
-    }
-  '';
   caddyfile = pkgs.writeText "vps-subscription.Caddyfile" ''
     {
       admin off
@@ -40,7 +51,7 @@ let
         }
       }
     }
-    https://{$VPS_PUBLIC_IP}:${toString port} {
+    https://{$VPS_PUBLIC_IP}:${port} {
       tls {
         issuer acme https://acme-v02.api.letsencrypt.org/directory {
           profile shortlived
@@ -63,86 +74,76 @@ let
       }
     }
   '';
-  start = pkgs.writeShellScript "vps-subscription-start" ''
-    set -euo pipefail
-    ${readIP}
-    VPS_PUBLIC_IP=$(read_ip "$CREDENTIALS_DIRECTORY/public-ip")
-    export VPS_PUBLIC_IP
-    export XDG_DATA_HOME="$STATE_DIRECTORY" XDG_CONFIG_HOME="$STATE_DIRECTORY"
-    VPS_SUB_TOKEN="$(${pkgs.coreutils}/bin/cat "$CREDENTIALS_DIRECTORY/token")"
-    if [[ ! "$VPS_SUB_TOKEN" =~ ^[0-9a-f]{64}$ ]]; then
-      echo "Invalid subscription token" >&2
-      exit 1
-    fi
-    export VPS_SUB_TOKEN
-    ${pkgs.coreutils}/bin/install -d -m 0700 "$RUNTIME_DIRECTORY/site"
-    ${lib.getExe pkgs.jq} -e -n \
-      --slurpfile node "$CREDENTIALS_DIRECTORY/node.json" \
-      --arg host "$VPS_PUBLIC_IP" \
-      --rawfile token "$CREDENTIALS_DIRECTORY/token" '
-      $node[0] as $n
-      | ($token | rtrimstr("\n")) as $t
-      | if ($n.serverName | type == "string" and test("^[A-Za-z0-9][A-Za-z0-9.-]*[.][A-Za-z]{2,63}$"))
-          and ($n.publicKey | test("^[A-Za-z0-9_-]{43}$"))
-          and ($n.uuid | test("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$"))
-          and ($n.shortId | test("^[0-9a-fA-F]{16}$")) then
-          ("https://" + $host + ":${toString port}/" + $t + "/") as $url
-          | {
-            mode: "rule",
-            "mixed-port": 7890,
-            "allow-lan": false,
-            "geodata-mode": true,
-            "geo-auto-update": false,
-            "geox-url": {geoip: ($url + "geoip.dat"), geosite: ($url + "geosite.dat")},
-            proxies: [{
-              name: "VPS-REALITY", type: "vless", server: $host, port: 18443, uuid: $n.uuid,
-              network: "tcp", flow: "xtls-rprx-vision", tls: true, servername: $n.serverName,
-              "client-fingerprint": "chrome",
-              "reality-opts": {"public-key": $n.publicKey, "short-id": $n.shortId}
-            }],
-            "proxy-groups": [{name: "VPS", type: "select", proxies: ["VPS-REALITY"]}],
-            rules: [
-              "PROCESS-NAME,easytier-core.exe,DIRECT",
-              "PROCESS-NAME,easytier-gui.exe,DIRECT",
-              "IP-CIDR," + $host + "/32,DIRECT,no-resolve",
-              "GEOSITE,private,DIRECT",
-              "GEOSITE,cn,DIRECT",
-              "GEOIP,private,DIRECT,no-resolve",
-              "GEOIP,cn,DIRECT,no-resolve",
-              "MATCH,VPS"
-            ]
-          }
-        else error("Invalid subscription endpoint or node identity") end
-    ' > "$RUNTIME_DIRECTORY/site/config.yaml"
-    ${pkgs.coreutils}/bin/ln -sfn ${pkgs.v2ray-geoip}/share/v2ray/geoip-only-cn-private.dat "$RUNTIME_DIRECTORY/site/geoip.dat"
-    ${pkgs.coreutils}/bin/ln -sfn ${pkgs.v2ray-domain-list-community}/share/v2ray/geosite.dat "$RUNTIME_DIRECTORY/site/geosite.dat"
-    exec ${lib.getExe pkgs.caddy} run --adapter caddyfile --config ${caddyfile}
-  '';
 in
 {
-  networking.firewall.allowedTCPPorts = [ 80 port ];
+  networking.firewall.allowedTCPPorts = [ 80 vpsPorts.subscription ];
+  systemd.services.vps-subscription = {
+    description = "HTTPS Mihomo subscription";
+    requires = [ "vps-init.service" ];
+    after = [ "vps-init.service" ];
+    unitConfig.ConditionPathExists = "/etc/vps/public-ip";
+    path = with pkgs; [ coreutils jq caddy ];
+    serviceConfig = {
+      LoadCredential = [
+        "node.json:/run/vps-init/node.json"
+        "token:/var/lib/vps-credentials/subscription-token"
+        "public-ip:/etc/vps/public-ip"
+      ];
+      RuntimeDirectory = "vps-subscription";
+      RuntimeDirectoryMode = "0700";
+      CapabilityBoundingSet = [ "CAP_NET_BIND_SERVICE" ];
+      AmbientCapabilities = [ "CAP_NET_BIND_SERVICE" ];
+      MemoryMax = "160M";
+      TasksMax = 64;
+      RestartSec = "15s";
+    };
+    script = ''
+      set -euo pipefail
+      # Validate before expanding either value in the Caddyfile.
+      VPS_PUBLIC_IP=$(jq -erRs '
+        rtrimstr("\n") | select(split(".") | length == 4 and
+          all(.[]; test("\\A(0|[1-9][0-9]{0,2})\\z") and (tonumber <= 255)))
+      ' "$CREDENTIALS_DIRECTORY/public-ip") || { echo "Invalid IPv4 address" >&2; exit 1; }
+      VPS_SUB_TOKEN=$(jq -erRs 'rtrimstr("\n") | select(test("\\A[0-9a-f]{64}\\z"))' \
+        "$CREDENTIALS_DIRECTORY/token") || { echo "Invalid subscription token" >&2; exit 1; }
+      export VPS_PUBLIC_IP VPS_SUB_TOKEN
+      export XDG_DATA_HOME="$STATE_DIRECTORY" XDG_CONFIG_HOME="$STATE_DIRECTORY"
+      site="$RUNTIME_DIRECTORY/site"
+      install -d -m 0700 "$site"
+      url="https://$VPS_PUBLIC_IP:${port}/$VPS_SUB_TOKEN/"
+      url="$url" jq -e --slurpfile node "$CREDENTIALS_DIRECTORY/node.json" '
+        $node[0] as $n | env.VPS_PUBLIC_IP as $host
+        | ."geox-url" = {geoip: (env.url + "geoip.dat"), geosite: (env.url + "geosite.dat")}
+        | .proxies[0] += {
+            server: $host, uuid: $n.uuid, servername: $n.serverName,
+            "reality-opts": {"public-key": $n.publicKey, "short-id": $n.shortId}
+          }
+        | .rules |= ["IP-CIDR,\($host)/32,DIRECT,no-resolve"] + .
+      ' ${template} > "$site/config.yaml"
+      ln -sfn ${pkgs.v2ray-geoip}/share/v2ray/geoip-only-cn-private.dat "$site/geoip.dat"
+      ln -sfn ${pkgs.v2ray-domain-list-community}/share/v2ray/geosite.dat "$site/geosite.dat"
+      printf '%sconfig.yaml\n' "$url" > "$RUNTIME_DIRECTORY/url"
+      exec caddy run --adapter caddyfile --config ${caddyfile}
+    '';
+  };
+
   environment.systemPackages = [
     (pkgs.writeShellApplication {
       name = "vps-sub";
-      runtimeInputs = with pkgs; [ curl coreutils ];
+      runtimeInputs = [ pkgs.curl ];
       text = ''
-        if [[ $EUID != 0 ]]; then
-          echo "请使用 sudo vps-sub" >&2
+        if [[ $EUID != 0 ]]; then echo "请使用 sudo vps-sub" >&2; exit 1; fi
+        # The service owns this file. Only pass a constrained URL to curl as root.
+        if ! read -r url < /run/vps-subscription/url ||
+           [[ ! $url =~ ^https://([0-9.]+):${port}/[0-9a-f]{64}/config\.yaml$ ]]; then
+          echo "订阅地址不可用，请检查 vps-subscription。" >&2
           exit 1
         fi
-        ${readIP}
-        ip=$(read_ip /etc/vps/public-ip)
-        token=$(cat /var/lib/vps-credentials/subscription-token)
-        if [[ ! $token =~ ^[0-9a-f]{64}$ ]]; then
-          echo "订阅令牌无效。" >&2
-          exit 1
-        fi
-        url="https://$ip:${toString port}/$token/config.yaml"
+        ip=''${BASH_REMATCH[1]}
         if ! status=$(printf 'url = "%s"\n' "$url" \
           | curl -q --noproxy '*' --max-time 5 --fail --silent --show-error \
             --output /dev/null --write-out '%{http_code}' \
-            --resolve "$ip:${toString port}:127.0.0.1" --config -) \
-          || [[ $status != 200 ]]; then
+            --resolve "$ip:${port}:127.0.0.1" --config -) || [[ $status != 200 ]]; then
           echo "订阅尚未就绪，请检查 journalctl -u vps-subscription。" >&2
           exit 1
         fi
@@ -150,35 +151,4 @@ in
       '';
     })
   ];
-
-  systemd.services.vps-subscription = {
-    description = "HTTPS Mihomo subscription";
-    wantedBy = [ "multi-user.target" ];
-    wants = [ "network-online.target" ];
-    requires = [ "vps-init.service" ];
-    after = [ "network-online.target" "vps-init.service" ];
-    # Writing the public IP explicitly opts in to ACME.
-    unitConfig.ConditionPathExists = "/etc/vps/public-ip";
-    serviceConfig = {
-      ExecStart = start;
-      LoadCredential = lib.mapAttrsToList (name: path: "${name}:${path}") credentials;
-      RuntimeDirectory = "vps-subscription";
-      RuntimeDirectoryMode = "0700";
-      StateDirectory = "vps-subscription";
-      StateDirectoryMode = "0700";
-      DynamicUser = true;
-      NoNewPrivileges = true;
-      PrivateDevices = true;
-      PrivateTmp = true;
-      ProtectHome = true;
-      ProtectSystem = "strict";
-      CapabilityBoundingSet = [ "CAP_NET_BIND_SERVICE" ];
-      AmbientCapabilities = [ "CAP_NET_BIND_SERVICE" ];
-      UMask = "0077";
-      MemoryMax = "160M";
-      TasksMax = 64;
-      Restart = "on-failure";
-      RestartSec = "15s";
-    };
-  };
 }
