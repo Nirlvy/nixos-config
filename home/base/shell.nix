@@ -19,6 +19,7 @@
       autosuggestion.enable = true;
       dotDir = "${config.xdg.configHome}/zsh";
       history = {
+        size = 50000;
         expireDuplicatesFirst = true;
         ignoreAllDups = true;
         path = "$ZDOTDIR/zsh_history";
@@ -45,12 +46,12 @@
     eza.enable = true;
     fzf =
       let
-        command = "fd --type f -L -E node_modules --strip-cwd-prefix";
+        command = "fd --type f --hidden -L -E .git -E node_modules --strip-cwd-prefix";
       in
       {
         enable = true;
         changeDirWidget = {
-          command = "fd --type d";
+          command = "fd --type d --hidden -E .git";
           options = [ "--preview 'eza --tree --color=always {} | head -200'" ];
         };
         defaultCommand = command;
