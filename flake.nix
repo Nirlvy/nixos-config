@@ -48,45 +48,15 @@
       imports = [ ./hosts ];
       perSystem =
         { system, ... }:
+        let
+          images = (inputs.nixpkgs.lib.nixosSystem {
+            inherit system;
+            modules = [ self.nixosModules.vps ./hosts/vps/images.nix ];
+          }).config.system.build.images;
+        in
         {
-          packages.vps-gce-image =
-            (inputs.nixpkgs.lib.nixosSystem {
-              inherit system;
-              modules = [
-                self.nixosModules.vps
-                self.nixosModules.vps-gce
-                {
-                  image.modules.google-compute = { pkgs, ... }: {
-                    virtualisation.googleComputeImage.contents = [
-                      {
-                        source = pkgs.writeText "vps-flake.nix" ''
-                          {
-                            inputs.vps-config.url = "github:Nirlvy/nixos-config/main";
-                            outputs = { vps-config, ... }: {
-                              nixosConfigurations.vps = vps-config.inputs.nixpkgs.lib.nixosSystem {
-                                system = "${system}";
-                                modules = [
-                                  vps-config.nixosModules.vps
-                                  vps-config.nixosModules.vps-gce
-                                  ./local.nix
-                                ];
-                              };
-                            };
-                          }
-                        '';
-                        target = "/etc/nixos/flake.nix";
-                        mode = "0644";
-                      }
-                      {
-                        source = pkgs.writeText "vps-local.nix" "{}";
-                        target = "/etc/nixos/local.nix";
-                        mode = "0644";
-                      }
-                    ];
-                  };
-                }
-              ];
-            }).config.system.build.images.google-compute;
+          packages.vps-gce-image = images.google-compute;
+          packages.vps-ec2-image = images.amazon;
 
           packages.wps-office-mui-zh-cn =
             let

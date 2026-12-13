@@ -1,12 +1,14 @@
-{ lib, pkgs, ... }:
+{ config, lib, pkgs, ... }:
 let
-  ports = { subscription = 8443; vless = 18443; };
-  guarded = "${toString ports.subscription}, ${toString ports.vless}";
+  ports = { subscription = 8443; proxy = 443; };
+  guarded = "${toString ports.subscription}, ${toString ports.proxy}";
 in
 {
   imports = [
+    ./options.nix
     ../../modules/base/memory.nix
-    ../../modules/base/network/proxy/vless-server.nix
+    ../../modules/base/network/proxy/vps-init.nix
+    ../../modules/base/network/proxy/vps-server.nix
     ../../modules/base/network/proxy/vps-subscription.nix
     ../../modules/base/network/easytier-discovery.nix
   ];
@@ -14,11 +16,11 @@ in
   # Keep the listener, subscription and firewall ports in sync.
   _module.args.vpsPorts = ports;
 
-  systemd.services = lib.genAttrs [
-    "vps-vless"
+  systemd.services = lib.genAttrs ([
+    "sing-box"
     "vps-subscription"
     "vps-easytier-discovery"
-  ] (name: {
+  ] ++ lib.optional config.vps.hysteria2 "vps-hysteria2") (name: {
     wantedBy = [ "multi-user.target" ];
     wants = [ "network-online.target" ];
     after = [ "network-online.target" ];

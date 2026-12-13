@@ -2,6 +2,7 @@
 {
   flake.nixosModules = {
     vps = ./vps;
+    vps-ec2 = ./vps/ec2.nix;
     vps-gce = ./vps/gce.nix;
   };
 
