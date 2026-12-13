@@ -1,4 +1,7 @@
 # yaml-language-server: $schema=https://docs.mergify.com/mergify-configuration-schema.json
+merge_queue:
+  queue_controls_comment: false
+
 pull_request_rules:
   - name: Update automated PRs when main advances
     conditions:
