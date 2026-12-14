@@ -6,6 +6,18 @@
     vps-gce = ./vps/gce.nix;
   };
 
+  perSystem = { system, ... }:
+    let
+      images = (inputs.nixpkgs.lib.nixosSystem {
+        inherit system;
+        modules = [ self.nixosModules.vps ./vps/images.nix ];
+      }).config.system.build.images;
+    in
+    {
+      packages.vps-gce-image = images.google-compute;
+      packages.vps-ec2-image = images.amazon;
+    };
+
   flake.nixosConfigurations =
     let
       nixosSystem = inputs.nixpkgs.lib.nixosSystem;

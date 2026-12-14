@@ -24,28 +24,6 @@ let
       skip-cert-verify = false;
     };
   nodes = map (p: p.name) proxies;
-  aiRules = [
-    "PROCESS-NAME,agy.exe"
-    "PROCESS-NAME,Antigravity.exe"
-    "PROCESS-NAME,ChatGPT.exe"
-    "PROCESS-PATH-WILDCARD,*\\antigravity\\resources\\bin\\language_server.exe"
-    "DOMAIN-SUFFIX,antigravity.google"
-    "DOMAIN,antigravity.google.com"
-    "DOMAIN,antigravity.static.usercontent.goog"
-    "DOMAIN,antigravity-hub-auto-updater-974169037036.us-central1.run.app"
-    "DOMAIN,antigravity-cli-auto-updater-974169037036.us-central1.run.app"
-    "DOMAIN-SUFFIX,openai.com"
-    "DOMAIN-SUFFIX,chatgpt.com"
-    "DOMAIN-SUFFIX,oaistatic.com"
-    "DOMAIN-SUFFIX,oaiusercontent.com"
-    "DOMAIN-SUFFIX,oaistatsig.com"
-    "DOMAIN,cdn.openaimerge.com"
-    "DOMAIN,chat.openai.com.cdn.cloudflare.net"
-    "DOMAIN-SUFFIX,chatgpt.livekit.cloud"
-    "DOMAIN-SUFFIX,claude.ai"
-    "DOMAIN-SUFFIX,claude.com"
-    "DOMAIN-SUFFIX,anthropic.com"
-  ];
   template = (pkgs.formats.json { }).generate "vps-subscription.json" {
     mode = "rule";
     mixed-port = 7890;
@@ -55,7 +33,6 @@ let
     inherit proxies;
     proxy-groups = [
       { name = "VPS"; type = "select"; proxies = nodes ++ [ "DIRECT" ]; }
-      { name = "🤖 AI"; type = "select"; proxies = nodes ++ [ "VPS" "DIRECT" ]; }
     ];
     rules = [
       "PROCESS-NAME,easytier-core.exe,DIRECT"
@@ -69,7 +46,8 @@ let
       "GEOIP,cn,DIRECT,no-resolve"
       # Hysteria2 is a UDP transport. The destination policy remains TCP-only.
       "NETWORK,UDP,REJECT"
-    ] ++ map (rule: "${rule},🤖 AI") aiRules ++ [ "MATCH,VPS" ];
+      "MATCH,VPS"
+    ];
   };
   caddyfile = pkgs.writeText "vps-subscription.Caddyfile" ''
     {

@@ -88,7 +88,7 @@ EasyTier 保持独立，无公共入网口令。客户端用自己的网络名�
 
 Caddy 独占 ACME，关闭 TLS-ALPN-01 与 HTTP/3，签发失败不影响 REALITY。Hysteria2 复用订阅的 IPv4 或域名，无需设置 `vps.publicHost`。独立的 sing-box 进程由 `vps-hysteria2@地址.service` 管理。它仅取得对应证书链和私钥的凭据副本，校验通过才启动，续期触发重启。证书路径依赖 Caddy 的文件存储布局，变更 CA 或升级后需复查。订阅只在该服务就绪时列出 `VPS-HY2`，客户端保留证书校验。
 
-`VPS` 与 `🤖 AI` 可以独立选节点或 DIRECT。EasyTier、Windows 进程、服务器地址、局域网和国内流量保留直连。仅允许代理访问公网 IPv4 的 TCP 80/443。Hysteria2 使用 UDP 传输，同样遵守这条目的地限制。未匹配直连的 UDP 直接拒绝。
+订阅只有一个 `VPS` 组，可选择 REALITY、就绪的 HY2 或 DIRECT。AI 流量与其他未匹配的流量共用这个选择。EasyTier、Windows 进程、服务器地址、局域网和国内流量保留直连。仅允许代理访问公网 IPv4 的 TCP 80/443。Hysteria2 使用 UDP 传输，同样遵守这条目的地限制。未匹配直连的 UDP 直接拒绝。
 
 ## 可选二级出口
 
@@ -106,7 +106,7 @@ Caddy 独占 ACME，关闭 TLS-ALPN-01 与 HTTP/3，签发失败不影响 REALIT
 }
 ```
 
-切换客户端 `🤖 AI` 到 `VPS-REALITY-ISP` 可只让对应流量使用二级出口。两个 REALITY 节点共用单个 TCP 端口，按不同 UUID 对应的认证用户分流。外部出口离线时该节点失败，绝不自动换回直出。配置文件缺失或格式错误会阻止共享该配置的 REALITY 服务启动。更换文件后重启 `sing-box`，停用时先移除选项并重建。勿把文件内容写入 Nix、Git 或命令行参数。
+启用后，`VPS` 组增加 `VPS-REALITY-ISP`。选中它后，所有匹配该组的流量都使用二级出口。两个 REALITY 节点共用单个 TCP 端口，按不同 UUID 对应的认证用户分流。外部出口离线时该节点失败，绝不自动换回直出。配置文件缺失或格式错误会阻止共享该配置的 REALITY 服务启动。更换文件后重启 `sing-box`，停用时先移除选项并重建。勿把文件内容写入 Nix、Git 或命令行参数。
 
 ## 故障排查
 

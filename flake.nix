@@ -41,31 +41,10 @@
   };
 
   outputs =
-    { self, flake-parts, ... }@inputs:
+    { flake-parts, ... }@inputs:
     flake-parts.lib.mkFlake { inherit inputs; } {
       debug = true;
       systems = [ "x86_64-linux" ];
-      imports = [ ./hosts ];
-      perSystem =
-        { system, ... }:
-        let
-          images = (inputs.nixpkgs.lib.nixosSystem {
-            inherit system;
-            modules = [ self.nixosModules.vps ./hosts/vps/images.nix ];
-          }).config.system.build.images;
-        in
-        {
-          packages.vps-gce-image = images.google-compute;
-          packages.vps-ec2-image = images.amazon;
-
-          packages.wps-office-mui-zh-cn =
-            let
-              pkgs = import inputs.nixpkgs {
-                inherit system;
-                config.allowUnfreePredicate = pkg: inputs.nixpkgs.lib.getName pkg == "wps-office-mui-zh-cn";
-              };
-            in
-            pkgs.callPackage ./pkgs/wps-office-mui-zh-cn { };
-        };
+      imports = [ ./hosts ./pkgs ];
     };
 }
