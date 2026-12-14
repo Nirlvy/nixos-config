@@ -1,11 +1,11 @@
 # 通用 VPS
 
-所有机器共用 `nixosModules.vps`。在机器上只有一个重建入口 `/etc/nixos#vps`。磁盘、引导、云平台登录与镜像格式留在平台层。服务端使用 sing-box，客户端继续使用 mihomo 或 Clash Party。默认只运行 VLESS + Vision + REALITY。
+所有机器共用 `nixosModules.vps`。在机器上只有一个重建入口 `/etc/nixos#vps`。磁盘、引导、云平台登录与镜像格式留在平台层。服务端使用 sing-box，客户端继续使用 mihomo 或 Clash Party。默认启用 VLESS + Vision + REALITY 和 Hysteria2。REALITY 可以先用，Hysteria2 等当前地址的证书有效后自动启动。
 
 ## 已有 VPS 升级与回滚
 
 1. 先保留 SSH 恢复会话和旧系统代。安全备份 `/etc/nixos`（含锁文件）、`/etc/vps`、`/var/lib/vps-credentials` 和 Caddy 的 `/var/lib/private/vps-subscription`。旧凭据目录必须完整保留，重装系统时在首次启动前还原。已运行过的磁盘含私钥，勿做公开镜像。
-2. 云防火墙先增开 **TCP 443**，暂留旧的 TCP 18443。确保没有其他服务占用 443。需要保留原订阅 URL 时保留原来的 `/etc/vps/public-ip` 和令牌，确认下文的证书与登录设置。
+2. 云防火墙先增开 **TCP 443 和 UDP 443**，暂留旧的 TCP 18443。确保没有其他服务占用 443。需要保留原订阅 URL 时保留原来的 `/etc/vps/public-ip` 和令牌，确认下文的证书与登录设置。
 3. 确认上游版本。镜像内的 flake 默认跟踪 main。合并前测试请把本机 `inputs.vps-config.url` 暂改为 `github:Nirlvy/nixos-config/feat/vps-sing-box`。合并后改回 main 并更新锁。
 
 ```bash
@@ -13,6 +13,7 @@ sudo nix flake update vps-config --flake /etc/nixos
 sudo nixos-rebuild build --flake /etc/nixos#vps
 sudo nixos-rebuild test --flake /etc/nixos#vps
 sudo systemctl status vps-init sing-box vps-subscription vps-easytier-discovery
+sudo systemctl list-units 'vps-hysteria2@*' 'vps-certificate@*'
 sudo vps-sub
 ```
 
@@ -61,7 +62,7 @@ sudo vps-sub
   ];
   # 以下均可选，填入实际值后再取消注释
   # vps.publicHost = "proxy.example.org";
-  # vps.hysteria2 = true;
+  # vps.hysteria2 = false; # 仅使用 REALITY 时关闭 HY2
   # vps.upstreamFile = "/etc/vps/upstream.json";
 }
 ```
@@ -73,7 +74,7 @@ NixOS 负责主机防火墙及按来源限制新建 TCP 连接。云安全组、
 | TCP 22 | SSH，仅管理员来源和平台恢复通道 |
 | TCP 80 | Caddy 的 ACME HTTP-01 验证 |
 | TCP 443 | REALITY |
-| UDP 443 | 仅启用 Hysteria2 时放行 |
+| UDP 443 | Hysteria2 默认放行，关闭后移除 |
 | TCP 8443 | Caddy HTTPS 订阅，只使用 HTTP/1.1 和 HTTP/2 |
 | TCP/UDP 11010 | EasyTier 公共发现 |
 
@@ -83,15 +84,15 @@ EasyTier 保持独立，无公共入网口令。客户端用自己的网络名�
 
 部署前阅读 [Let's Encrypt 服务协议](https://letsencrypt.org/repository/)。默认启动会自动发现 IPv4 并由 Caddy 申请短期证书。无域名时也要保证公网 TCP 80 能到达本机。查询用 `sudo vps-sub` 或 `ssh -t vps@公网IP sudo vps-sub`，会先通过回环核验证书和 HTTP 200。链接内含令牌，勿公开。
 
-地址优先级为 `vps.publicHost`、`/etc/vps/public-ip` 中的手动 IPv4、两个 HTTPS 服务一致返回的公网 IPv4。后两种每 15 分钟检查一次，变化时只重启订阅。探测失败时保留运行中的地址。若出站 NAT 与入站 IP 不同，请指定入站地址。手动文件只放地址，需允许服务读取。改动后运行 `sudo systemctl start vps-address`。固定域名模式自行维护 DNS，不进行 IP 探测。IP 变更后旧链接无法自动找到新 IP，请重新查询并导入。
+地址优先级为 `vps.publicHost`、`/etc/vps/public-ip` 中的手动 IPv4、两个 HTTPS 服务一致返回的公网 IPv4。后两种每 15 分钟检查一次，变化时重启订阅、切换 HY2 证书监听，REALITY 保持运行。探测失败时保留运行中的地址。若出站 NAT 与入站 IP 不同，请指定入站地址。手动文件只放地址，需允许服务读取。改动后运行 `sudo systemctl start vps-address`。固定域名模式自行维护 DNS，不进行 IP 探测。IP 变更后旧链接无法自动找到新 IP，请重新查询并导入。
 
-Caddy 独占 ACME，关闭 TLS-ALPN-01 与 HTTP/3，签发失败不影响 REALITY。Hysteria2 需要在 `vps.publicHost` 明确指定固定 IPv4 或域名，使用独立的 sing-box 进程隔离证书故障。它仅取得对应证书链和私钥的凭据副本，校验通过才启动，续期触发重启。证书路径依赖 Caddy 的文件存储布局，变更 CA 或升级后需复查。订阅只在该服务就绪时列出 `VPS-HY2`，客户端保留证书校验。
+Caddy 独占 ACME，关闭 TLS-ALPN-01 与 HTTP/3，签发失败不影响 REALITY。Hysteria2 复用订阅的 IPv4 或域名，无需设置 `vps.publicHost`。独立的 sing-box 进程由 `vps-hysteria2@地址.service` 管理。它仅取得对应证书链和私钥的凭据副本，校验通过才启动，续期触发重启。证书路径依赖 Caddy 的文件存储布局，变更 CA 或升级后需复查。订阅只在该服务就绪时列出 `VPS-HY2`，客户端保留证书校验。
 
 `VPS` 与 `🤖 AI` 可以独立选节点或 DIRECT。EasyTier、Windows 进程、服务器地址、局域网和国内流量保留直连。仅允许代理访问公网 IPv4 的 TCP 80/443。Hysteria2 使用 UDP 传输，同样遵守这条目的地限制。未匹配直连的 UDP 直接拒绝。
 
 ## 可选二级出口
 
-默认 `VPS-REALITY` 和可选的 `VPS-HY2` 使用机房原生出口。先用 root 在机器上创建权限 0600 的 `/etc/vps/upstream.json`，再配置 `vps.upstreamFile`。文件是一个 [sing-box outbound](https://sing-box.sagernet.org/configuration/outbound/) 对象，标签固定为 `upstream`，可使用 SOCKS5、HTTP CONNECT 等支持 TCP 的独立出口。示例为占位值，实际凭据只保存在运行机器上。
+默认 `VPS-REALITY` 和 `VPS-HY2` 使用机房原生出口。先用 root 在机器上创建权限 0600 的 `/etc/vps/upstream.json`，再配置 `vps.upstreamFile`。文件是一个 [sing-box outbound](https://sing-box.sagernet.org/configuration/outbound/) 对象，标签固定为 `upstream`，可使用 SOCKS5、HTTP CONNECT 等支持 TCP 的独立出口。示例为占位值，实际凭据只保存在运行机器上。
 
 ```json
 {
@@ -110,5 +111,5 @@ Caddy 独占 ACME，关闭 TLS-ALPN-01 与 HTTP/3，签发失败不影响 REALIT
 ## 故障排查
 
 - 首次初始化前可写入 `/etc/vps/reality-peer`。已有节点会复用历史对端。节点文件 `vless-node.json` 和 `reality-private-key` 必须配套，损坏时从备份恢复，切勿删除目录来修复。恢复后重启 `vps-init` 和相关服务。
-- 如果仅 `subscription-token` 损坏，恢复为 root 所有、权限 0600，再重启 `vps-subscription`。检查地址及证书可用 `journalctl -b -u vps-address -u vps-subscription -u vps-hysteria2`。
+- 如果仅 `subscription-token` 损坏，恢复为 root 所有、权限 0600，再重启 `vps-subscription`。检查地址及证书可用 `journalctl -b -u vps-address -u vps-subscription -u 'vps-hysteria2@*'`。
 - 保留 nftables 的 SYN 突发限制和 systemd 目的地址限制。锁定的 sing-box 1.14.3 没有 mihomo 按 REALITY 未认证回落流量单独限速的字段，迁移后这部分流量不再有原先的 32 KiB/s 限制。

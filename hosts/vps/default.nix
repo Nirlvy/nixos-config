@@ -20,8 +20,8 @@ in
     "sing-box"
     "vps-subscription"
     "vps-easytier-discovery"
-  ] ++ lib.optional config.vps.hysteria2 "vps-hysteria2") (name: {
-    wantedBy = [ "multi-user.target" ];
+  ] ++ lib.optional config.vps.hysteria2 "vps-hysteria2@") (name: {
+    wantedBy = lib.optional (name != "vps-hysteria2@") "multi-user.target";
     wants = [ "network-online.target" ];
     after = [ "network-online.target" ];
     serviceConfig = {
@@ -38,7 +38,7 @@ in
       UMask = "0077";
       Restart = "on-failure";
       RestartSec = lib.mkDefault "5s";
-      StateDirectory = lib.mkDefault name;
+      StateDirectory = lib.mkDefault (lib.removeSuffix "@" name);
       StateDirectoryMode = "0700";
     };
   });

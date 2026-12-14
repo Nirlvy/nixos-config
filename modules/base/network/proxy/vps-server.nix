@@ -92,8 +92,9 @@ let
       };
     };
 
-  host = if cfg.publicHost == null then "" else cfg.publicHost;
-  verify = if builtins.match "[0-9.]+" host != null then "-verify_ip" else "-verify_hostname";
+  # The instance name is the exact subscription host, including discovered IPv4s.
+  host = if cfg.publicHost == null then "%i" else cfg.publicHost;
+  verify = if cfg.publicHost == null || builtins.match "[0-9.]+" host != null then "-verify_ip" else "-verify_hostname";
   cert = "/var/lib/vps-subscription/certificates/acme-v02.api.letsencrypt.org-directory/${host}/${host}";
   hy2 = policy // {
     inbounds = [{
@@ -103,8 +104,8 @@ let
       users = [{ password._secret = "/var/lib/vps-credentials/hysteria2-password"; }];
       tls = {
         enabled = true;
-        certificate_path = "/run/credentials/vps-hysteria2.service/cert";
-        key_path = "/run/credentials/vps-hysteria2.service/key";
+        certificate_path = "cert";
+        key_path = "key";
       };
     }];
   };
@@ -131,16 +132,15 @@ in
     { serviceConfig = { User = lib.mkForce "vps-reality"; Group = lib.mkForce "vps-reality"; }; }
   ];
 
-  # A missing/expired certificate can only stop this optional listener.
-  assertions = [{
-    assertion = cfg.hysteria2 -> cfg.publicHost != null;
-    message = "Set vps.publicHost to the stable IPv4 address or domain used by Hysteria2.";
-  }];
-  systemd.services.vps-hysteria2 = lib.mkIf cfg.hysteria2 (lib.mkMerge [
+  # Stop the previous watch and listener when the subscription address changes.
+  systemd.services."vps-hysteria2@" = lib.mkIf cfg.hysteria2 (lib.mkMerge [
     (server "vps-hysteria2" hy2)
     {
+      bindsTo = [ "vps-certificate@%i.path" ];
+      after = [ "vps-certificate@%i.path" ];
       unitConfig.ConditionPathExists = [ "${cert}.crt" "${cert}.key" ];
       serviceConfig = {
+        WorkingDirectory = "%d";
         LoadCredential = [ "cert:${cert}.crt" "key:${cert}.key" ];
         ExecCondition = lib.concatStringsSep " " [
           "${pkgs.openssl}/bin/openssl verify -CAfile /etc/ssl/certs/ca-certificates.crt"
@@ -156,18 +156,21 @@ in
         '';
         SuccessExitStatus = [ 124 ];
         RuntimeDirectoryMode = "0711";
-        ExecStartPost = "${pkgs.coreutils}/bin/touch %t/vps-hysteria2/ready";
+        ExecStartPost = "${pkgs.coreutils}/bin/touch %t/vps-hysteria2/ready-%i";
       };
     }
   ]);
-  systemd.paths.vps-certificate = lib.mkIf cfg.hysteria2 {
-    wantedBy = [ "multi-user.target" ];
+  systemd.paths."vps-certificate@" = lib.mkIf cfg.hysteria2 {
+    # BindsTo would also restart the old address during a Caddy restart.
+    unitConfig.StopPropagatedFrom = "vps-subscription.service";
+    after = [ "vps-subscription.service" ];
+    wants = [ "vps-hysteria2@%i.service" ];
     pathConfig.PathChanged = [ "${cert}.crt" "${cert}.key" ];
   };
-  systemd.services.vps-certificate = lib.mkIf cfg.hysteria2 {
+  systemd.services."vps-certificate@" = lib.mkIf cfg.hysteria2 {
     serviceConfig = {
       Type = "oneshot";
-      ExecStart = "${pkgs.systemd}/bin/systemctl restart vps-hysteria2.service";
+      ExecStart = "${pkgs.systemd}/bin/systemctl restart vps-hysteria2@%i.service";
     };
   };
 }

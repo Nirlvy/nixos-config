@@ -3,6 +3,10 @@ let
   cfg = config.vps;
   upstream = cfg.upstreamFile != null;
   port = toString vpsPorts.subscription;
+  readHost = ''
+    VPS_HOST=${if cfg.publicHost == null then ''$(cat "$CREDENTIALS_DIRECTORY/host")'' else lib.escapeShellArg cfg.publicHost}
+    [[ $VPS_HOST =~ ^[a-z0-9][a-z0-9.-]*[.][a-z0-9]+$ ]] || exit 1
+  '';
   reality = {
     name = "VPS-REALITY";
     type = "vless";
@@ -108,7 +112,7 @@ let
             path /{$VPS_SUB_TOKEN}/config.yaml
             file {
               root /run/vps-hysteria2
-              try_files /ready
+              try_files /ready-{$VPS_HOST}
             }
           }
           rewrite @hy2 /hy2.yaml
@@ -146,12 +150,17 @@ in
       MemoryMax = "160M";
       TasksMax = 64;
       RestartSec = "15s";
+      # Arm the watch for this address only. Certificate failures leave Caddy running.
+      ExecStartPost = lib.mkIf cfg.hysteria2 ("-+" + pkgs.writeShellScript "vps-watch-cert" ''
+        set -eu
+        ${readHost}
+        exec ${pkgs.systemd}/bin/systemctl --no-block start "vps-certificate@$VPS_HOST.path"
+      '');
     };
     script = ''
       set -euo pipefail
       # Validate before expanding either value in the Caddyfile.
-      VPS_HOST=${if cfg.publicHost == null then ''$(cat "$CREDENTIALS_DIRECTORY/host")'' else lib.escapeShellArg cfg.publicHost}
-      [[ $VPS_HOST =~ ^[a-z0-9][a-z0-9.-]*[.][a-z0-9]+$ ]] || exit 1
+      ${readHost}
       VPS_SUB_TOKEN=$(jq -erRs 'rtrimstr("\n") | select(test("\\A[0-9a-f]{64}\\z"))' \
         "$CREDENTIALS_DIRECTORY/token") || { echo "Invalid subscription token" >&2; exit 1; }
       export VPS_HOST VPS_SUB_TOKEN
