@@ -67,6 +67,8 @@ sudo vps-sub
 }
 ```
 
+首次通过平台登录后，把自己的公钥填入 `local.nix`，按上文重建，保留原会话并从另一终端验证。公网直连用 `ssh vps@公网IP`，指定私钥用 `ssh -i ~/.ssh/id_ed25519 vps@公网IP`。仅配置 GCE OS Login 时，用 Google 分配的用户名和对应私钥。
+
 NixOS 负责主机防火墙及按来源限制新建 TCP 连接。云安全组、VPC 防火墙或 Lightsail 防火墙需另行放行，二者都允许才可从外网连接。
 
 | 入站 | 用途 |
@@ -77,6 +79,8 @@ NixOS 负责主机防火墙及按来源限制新建 TCP 连接。云安全组、
 | UDP 443 | Hysteria2 默认放行，关闭后移除 |
 | TCP 8443 | Caddy HTTPS 订阅，只使用 HTTP/1.1 和 HTTP/2 |
 | TCP/UDP 11010 | EasyTier 公共发现 |
+
+Fail2ban 分开保护 SSH 和 REALITY。同一来源在 1 分钟内出现 10 次 sing-box 明确记录的无效 REALITY 连接，便封禁该 IP 对 TCP 443 的访问 10 分钟。单次探测、单纯 SYN、目标站连接失败不触发这条封禁。HY2 缺少可靠的认证失败来源日志，UDP 443 不参与封禁。共用公网 IP 的设备会一起受影响。用 `sudo fail2ban-client status vps-reality` 查看，修正客户端配置后可用 `sudo fail2ban-client set vps-reality unbanip 来源IP` 提前解封。
 
 EasyTier 保持独立，无公共入网口令。客户端用自己的网络名和密钥，将 VPS 加为公共 peer。空中继白名单、允许发现 RPC、`disable_relay_data = true`、禁用 TUN 和出口节点。RPC 仅在 127.0.0.1:15888 监听。打洞失败时没有业务数据中继。
 
