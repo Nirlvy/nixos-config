@@ -18,12 +18,14 @@
         NoNewPrivileges = true;
         RuntimeDirectory = "vps-address";
         RuntimeDirectoryPreserve = "yes";
+        # Older deployments may keep /etc/vps private to root.
+        LoadCredential = "public-ip:/etc/vps/public-ip";
+        SetCredential = "public-ip:auto";
         ExecCondition = pkgs.writeShellScript "vps-address" ''
           set -euo pipefail
           cd "$RUNTIME_DIRECTORY"
-          if [[ -e /etc/vps/public-ip ]]; then
-            ip=$(cat /etc/vps/public-ip)
-          else
+          ip=$(cat "$CREDENTIALS_DIRECTORY/public-ip")
+          if [[ $ip == auto ]]; then
             get_ip() { curl -q -4fsS --max-time 8 --max-filesize 64 "$1"; }
             ip=$(get_ip https://api.ipify.org)
             [[ $ip == "$(get_ip https://checkip.amazonaws.com)" ]] || exit 1

@@ -84,9 +84,9 @@ EasyTier 保持独立，无公共入网口令。客户端用自己的网络名�
 
 部署前阅读 [Let's Encrypt 服务协议](https://letsencrypt.org/repository/)。默认启动会自动发现 IPv4 并由 Caddy 申请短期证书。无域名时也要保证公网 TCP 80 能到达本机。查询用 `sudo vps-sub` 或 `ssh -t vps@公网IP sudo vps-sub`，会先通过回环核验证书和 HTTP 200。链接内含令牌，勿公开。
 
-地址优先级为 `vps.publicHost`、`/etc/vps/public-ip` 中的手动 IPv4、两个 HTTPS 服务一致返回的公网 IPv4。后两种每 15 分钟检查一次，变化时重启订阅、切换 HY2 证书监听，REALITY 保持运行。探测失败时保留运行中的地址。若出站 NAT 与入站 IP 不同，请指定入站地址。手动文件只放地址，需允许服务读取。改动后运行 `sudo systemctl start vps-address`。固定域名模式自行维护 DNS，不进行 IP 探测。IP 变更后旧链接无法自动找到新 IP，请重新查询并导入。
+地址优先级为 `vps.publicHost`、`/etc/vps/public-ip` 中的手动 IPv4、两个 HTTPS 服务一致返回的公网 IPv4。后两种每 15 分钟检查一次，变化时重启订阅、切换 HY2 证书监听，REALITY 保持运行。探测失败时保留运行中的地址。若出站 NAT 与入站 IP 不同，请指定入站地址。手动文件只放地址，可以仅允许 root 读取。改动后运行 `sudo systemctl start vps-address`。固定域名模式自行维护 DNS，不进行 IP 探测。IP 变更后旧链接无法自动找到新 IP，请重新查询并导入。
 
-Caddy 独占 ACME，关闭 TLS-ALPN-01 与 HTTP/3，签发失败不影响 REALITY。Hysteria2 复用订阅的 IPv4 或域名，无需设置 `vps.publicHost`。独立的 sing-box 进程由 `vps-hysteria2@地址.service` 管理。它仅取得对应证书链和私钥的凭据副本，校验通过才启动，续期触发重启。证书路径依赖 Caddy 的文件存储布局，变更 CA 或升级后需复查。订阅只在该服务就绪时列出 `VPS-HY2`，客户端保留证书校验。
+Caddy 独占 ACME，关闭 TLS-ALPN-01 与 HTTP/3，签发失败不影响 REALITY。Hysteria2 复用订阅的 IPv4 或域名，无需设置 `vps.publicHost`。独立的 sing-box 进程由 `vps-hysteria2@地址.service` 管理。它仅取得对应证书链和私钥的凭据副本，校验通过才启动，续期触发重启。证书路径依赖 Caddy 的文件存储布局，变更 CA 或升级后需复查。订阅只在该服务实际监听 UDP 443 后列出 `VPS-HY2`，客户端保留证书校验。
 
 订阅只有一个 `VPS` 组，可选择 REALITY、就绪的 HY2 或 DIRECT。AI 流量与其他未匹配的流量共用这个选择。EasyTier、Windows 进程、服务器地址、局域网和国内流量保留直连。仅允许代理访问公网 IPv4 的 TCP 80/443。Hysteria2 使用 UDP 传输，同样遵守这条目的地限制。未匹配直连的 UDP 直接拒绝。
 

@@ -54,11 +54,8 @@ jobs:
                 }
               ];
             }).config.system.build.toplevel.drvPath'
-          for platform in gce ec2; do
-            target=".#packages.x86_64-linux.vps-$platform-image"
-            nix eval --no-write-lock-file --raw "$target.passthru.config.system.build.toplevel.drvPath"
-            nix eval --no-write-lock-file --raw "$target.drvPath"
-          done
+          nix eval --no-write-lock-file --json .#packages.x86_64-linux \
+            --apply 'p: [ p.vps-gce-image.drvPath p.vps-ec2-image.drvPath ]'
 
       - name: Check EC2, proxy identity and generated configurations
         run: |

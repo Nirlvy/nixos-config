@@ -21,7 +21,7 @@ in
     "vps-subscription"
     "vps-easytier-discovery"
   ] ++ lib.optional config.vps.hysteria2 "vps-hysteria2@") (name: {
-    wantedBy = lib.optional (name != "vps-hysteria2@") "multi-user.target";
+    wantedBy = lib.mkDefault (lib.optional (name != "vps-hysteria2@") "multi-user.target");
     wants = [ "network-online.target" ];
     after = [ "network-online.target" ];
     serviceConfig = {

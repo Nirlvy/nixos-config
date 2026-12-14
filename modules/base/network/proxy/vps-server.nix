@@ -156,7 +156,16 @@ in
         '';
         SuccessExitStatus = [ 124 ];
         RuntimeDirectoryMode = "0711";
-        ExecStartPost = "${pkgs.coreutils}/bin/touch %t/vps-hysteria2/ready-%i";
+        # A started process can still fail to bind. Only advertise our own listener.
+        TimeoutStartSec = "20s";
+        ExecStartPost = "${pkgs.writeShellScript "vps-hysteria2-ready" ''
+          set -eu
+          until [[ $(${pkgs.iproute2}/bin/ss -H -4lune 'sport = :${toString port}') == *"uid:$UID "* ]]; do
+            kill -0 "$MAINPID" || exit 1
+            sleep 0.2
+          done
+          touch "$RUNTIME_DIRECTORY/ready-$1"
+        ''} %i";
       };
     }
   ]);
