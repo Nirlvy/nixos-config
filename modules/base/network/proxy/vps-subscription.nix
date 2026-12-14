@@ -1,30 +1,50 @@
-{ pkgs, vpsPorts, ... }:
+{ config, lib, pkgs, vpsPorts, ... }:
 let
+  cfg = config.vps;
+  upstream = cfg.upstreamFile != null;
   port = toString vpsPorts.subscription;
+  readHost = ''
+    VPS_HOST=${if cfg.publicHost == null then ''$(cat "$CREDENTIALS_DIRECTORY/host")'' else lib.escapeShellArg cfg.publicHost}
+    [[ $VPS_HOST =~ ^[a-z0-9][a-z0-9.-]*[.][a-z0-9]+$ ]] || exit 1
+  '';
+  reality = {
+    name = "VPS-REALITY";
+    type = "vless";
+    port = vpsPorts.proxy;
+    network = "tcp";
+    flow = "xtls-rprx-vision";
+    tls = true;
+    client-fingerprint = "chrome";
+  };
+  proxies = [ reality ] ++ lib.optional upstream (reality // { name = "VPS-REALITY-ISP"; })
+    ++ lib.optional cfg.hysteria2 {
+      name = "VPS-HY2";
+      type = "hysteria2";
+      port = vpsPorts.proxy;
+      skip-cert-verify = false;
+    };
+  nodes = map (p: p.name) proxies;
   template = (pkgs.formats.json { }).generate "vps-subscription.json" {
     mode = "rule";
     mixed-port = 7890;
     allow-lan = false;
     geodata-mode = true;
     geo-auto-update = false;
-    proxies = [{
-      name = "VPS-REALITY";
-      type = "vless";
-      port = vpsPorts.vless;
-      network = "tcp";
-      flow = "xtls-rprx-vision";
-      tls = true;
-      client-fingerprint = "chrome";
-    }];
-    proxy-groups = [{ name = "VPS"; type = "select"; proxies = [ "VPS-REALITY" ]; }];
+    inherit proxies;
+    proxy-groups = [
+      { name = "VPS"; type = "select"; proxies = nodes ++ [ "DIRECT" ]; }
+    ];
     rules = [
       "PROCESS-NAME,easytier-core.exe,DIRECT"
       "PROCESS-NAME,easytier-gui.exe,DIRECT"
+      "PROCESS-NAME-WILDCARD,easytier*.exe,DIRECT"
+      "PROCESS-NAME,easytier-core,DIRECT"
+      "IP-CIDR,${(import ../easytier-network.nix).subnet},DIRECT,no-resolve"
       "GEOSITE,private,DIRECT"
       "GEOSITE,cn,DIRECT"
       "GEOIP,private,DIRECT,no-resolve"
       "GEOIP,cn,DIRECT,no-resolve"
-      # The server only allows TCP. Never fall through to DIRECT for other UDP.
+      # Hysteria2 is a UDP transport. The destination policy remains TCP-only.
       "NETWORK,UDP,REJECT"
       "MATCH,VPS"
     ];
@@ -34,7 +54,7 @@ let
       admin off
       persist_config off
       auto_https disable_redirects
-      default_sni {$VPS_PUBLIC_IP}
+      default_sni {$VPS_HOST}
       log {
         exclude http.log.access http.log.error
       }
@@ -51,7 +71,7 @@ let
         }
       }
     }
-    https://{$VPS_PUBLIC_IP}:${port} {
+    https://{$VPS_HOST}:${port} {
       tls {
         issuer acme https://acme-v02.api.letsencrypt.org/directory {
           profile shortlived
@@ -65,6 +85,16 @@ let
       }
       @subscription path /{$VPS_SUB_TOKEN}/config.yaml /{$VPS_SUB_TOKEN}/geoip.dat /{$VPS_SUB_TOKEN}/geosite.dat
       handle @subscription {
+        ${lib.optionalString cfg.hysteria2 ''
+          @hy2 {
+            path /{$VPS_SUB_TOKEN}/config.yaml
+            file {
+              root /run/vps-hysteria2
+              try_files /ready-{$VPS_HOST}
+            }
+          }
+          rewrite @hy2 /hy2.yaml
+        ''}
         uri strip_prefix /{$VPS_SUB_TOKEN}
         root * {$RUNTIME_DIRECTORY}/site
         file_server
@@ -76,19 +106,21 @@ let
   '';
 in
 {
+  imports = [ ./vps-address.nix ];
   networking.firewall.allowedTCPPorts = [ 80 vpsPorts.subscription ];
   systemd.services.vps-subscription = {
     description = "HTTPS Mihomo subscription";
     requires = [ "vps-init.service" ];
     after = [ "vps-init.service" ];
-    unitConfig.ConditionPathExists = "/etc/vps/public-ip";
+    unitConfig.ConditionPathExists = lib.mkIf (cfg.publicHost == null) "/run/vps-address/host";
     path = with pkgs; [ coreutils jq caddy ];
     serviceConfig = {
       LoadCredential = [
         "node.json:/run/vps-init/node.json"
         "token:/var/lib/vps-credentials/subscription-token"
-        "public-ip:/etc/vps/public-ip"
-      ];
+      ] ++ lib.optional (cfg.publicHost == null) "host:/run/vps-address/host"
+        ++ lib.optional upstream "external:/var/lib/vps-credentials/upstream-uuid"
+        ++ lib.optional cfg.hysteria2 "hy2:/var/lib/vps-credentials/hysteria2-password";
       RuntimeDirectory = "vps-subscription";
       RuntimeDirectoryMode = "0700";
       CapabilityBoundingSet = [ "CAP_NET_BIND_SERVICE" ];
@@ -96,30 +128,46 @@ in
       MemoryMax = "160M";
       TasksMax = 64;
       RestartSec = "15s";
+      # Arm the watch for this address only. Certificate failures leave Caddy running.
+      ExecStartPost = lib.mkIf cfg.hysteria2 ("-+" + pkgs.writeShellScript "vps-watch-cert" ''
+        set -eu
+        ${readHost}
+        exec ${pkgs.systemd}/bin/systemctl --no-block start "vps-certificate@$VPS_HOST.path"
+      '');
     };
     script = ''
       set -euo pipefail
       # Validate before expanding either value in the Caddyfile.
-      VPS_PUBLIC_IP=$(jq -erRs '
-        rtrimstr("\n") | select(split(".") | length == 4 and
-          all(.[]; test("\\A(0|[1-9][0-9]{0,2})\\z") and (tonumber <= 255)))
-      ' "$CREDENTIALS_DIRECTORY/public-ip") || { echo "Invalid IPv4 address" >&2; exit 1; }
+      ${readHost}
       VPS_SUB_TOKEN=$(jq -erRs 'rtrimstr("\n") | select(test("\\A[0-9a-f]{64}\\z"))' \
         "$CREDENTIALS_DIRECTORY/token") || { echo "Invalid subscription token" >&2; exit 1; }
-      export VPS_PUBLIC_IP VPS_SUB_TOKEN
+      export VPS_HOST VPS_SUB_TOKEN
       export XDG_DATA_HOME="$STATE_DIRECTORY" XDG_CONFIG_HOME="$STATE_DIRECTORY"
       site="$RUNTIME_DIRECTORY/site"
       install -d -m 0700 "$site"
-      url="https://$VPS_PUBLIC_IP:${port}/$VPS_SUB_TOKEN/"
-      url="$url" jq -e --slurpfile node "$CREDENTIALS_DIRECTORY/node.json" '
-        $node[0] as $n | env.VPS_PUBLIC_IP as $host
+      url="https://$VPS_HOST:${port}/$VPS_SUB_TOKEN/"
+      cd "$CREDENTIALS_DIRECTORY"
+      url="$url" jq -e --slurpfile node node.json \
+        --rawfile external ${if upstream then "external" else "/dev/null"} \
+        --rawfile hy2 ${if cfg.hysteria2 then "hy2" else "/dev/null"} '
+        $node[0] as $n | env.VPS_HOST as $host
         | ."geox-url" = {geoip: (env.url + "geoip.dat"), geosite: (env.url + "geosite.dat")}
-        | .proxies[0] += {
-            server: $host, uuid: $n.uuid, servername: $n.serverName,
-            "reality-opts": {"public-key": $n.publicKey, "short-id": $n.shortId}
-          }
-        | .rules |= ["IP-CIDR,\($host)/32,DIRECT,no-resolve"] + .
+        | .proxies[] |= (.server = $host |
+            if .type == "hysteria2" then
+              .password = ($hy2 | rtrimstr("\n")) | .sni = $host
+            else
+              .uuid = (if .name == "VPS-REALITY-ISP" then ($external | rtrimstr("\n")) else $n.uuid end)
+              | .servername = $n.serverName
+              | ."reality-opts" = {"public-key": $n.publicKey, "short-id": $n.shortId}
+            end)
+        | .rules |= [(if ($host | test("^[0-9.]+$")) then "IP-CIDR,\($host)/32,DIRECT,no-resolve"
+                      else "DOMAIN,\($host),DIRECT" end)] + .
       ' ${template} > "$site/config.yaml"
+      ${lib.optionalString cfg.hysteria2 ''
+        mv "$site/config.yaml" "$site/hy2.yaml"
+        jq 'del(.proxies[] | select(.type == "hysteria2")) |
+            del(."proxy-groups"[].proxies[] | select(. == "VPS-HY2"))' "$site/hy2.yaml" > "$site/config.yaml"
+      ''}
       ln -sfn ${pkgs.v2ray-geoip}/share/v2ray/geoip-only-cn-private.dat "$site/geoip.dat"
       ln -sfn ${pkgs.v2ray-domain-list-community}/share/v2ray/geosite.dat "$site/geosite.dat"
       printf '%sconfig.yaml\n' "$url" > "$RUNTIME_DIRECTORY/url"
@@ -135,15 +183,15 @@ in
         if [[ $EUID != 0 ]]; then echo "请使用 sudo vps-sub" >&2; exit 1; fi
         # The service owns this file. Only pass a constrained URL to curl as root.
         if ! read -r url < /run/vps-subscription/url ||
-           [[ ! $url =~ ^https://([0-9.]+):${port}/[0-9a-f]{64}/config\.yaml$ ]]; then
+           [[ ! $url =~ ^https://([a-z0-9][a-z0-9.-]*[.][a-z0-9]+):${port}/[0-9a-f]{64}/config\.yaml$ ]]; then
           echo "订阅地址不可用，请检查 vps-subscription。" >&2
           exit 1
         fi
-        ip=''${BASH_REMATCH[1]}
+        host=''${BASH_REMATCH[1]}
         if ! status=$(printf 'url = "%s"\n' "$url" \
           | curl -q --noproxy '*' --max-time 5 --fail --silent --show-error \
             --output /dev/null --write-out '%{http_code}' \
-            --resolve "$ip:${port}:127.0.0.1" --config -) || [[ $status != 200 ]]; then
+            --resolve "$host:${port}:127.0.0.1" --config -) || [[ $status != 200 ]]; then
           echo "订阅尚未就绪，请检查 journalctl -u vps-subscription。" >&2
           exit 1
         fi

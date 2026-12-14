@@ -1,50 +1,78 @@
 { flake, system ? builtins.currentSystem }:
 let
-  inherit (flake.inputs) nixpkgs;
-  ec2 = nixpkgs.lib.nixosSystem {
+  inherit (flake.inputs.nixpkgs) lib;
+  # Exercise both listeners and the optional outbound in one configuration.
+  inherit (lib.nixosSystem {
     inherit system;
-    modules = [
-      flake.nixosModules.vps
-      (nixpkgs + "/nixos/modules/virtualisation/amazon-image.nix")
+    modules = with flake.nixosModules; [
+      vps vps-ec2 { vps.upstreamFile = "/etc/vps/upstream.json"; }
     ];
-  };
-  inherit (ec2) config pkgs;
-  inherit (config.systemd.services) vps-init vps-vless vps-subscription;
+  }) config pkgs;
+  inherit (config.systemd.services) vps-init vps-address sing-box vps-subscription;
+  ip = "203.0.113.10"; # TEST-NET-3
 
-  # Run the actual service scripts in the build sandbox, without starting listeners.
-  check = unit: pkgs.writeShellScript "check-vps" (builtins.replaceStrings
-    [ "/var/lib/" "/etc/vps/" "exec mihomo " "exec caddy run " ]
-    [ "$TMPDIR/" "$TMPDIR/" "exec mihomo -t " "exec caddy adapt " ]
+  # Use the real scripts and isolate each unit's LoadCredential files.
+  script = unit: pkgs.writeShellScript "check-vps" (builtins.replaceStrings
+    [ "/var/lib/" "/etc/vps/" "exec caddy run " ]
+    [ "$TMPDIR/var/lib/" "$TMPDIR/etc/vps/" "exec caddy validate " ]
     unit.script);
+  credentials = unit: ''
+    CREDENTIALS_DIRECTORY=$(mktemp -d)
+    ${lib.concatMapStringsSep "\n" (entry:
+      let parts = lib.splitString ":" (lib.replaceStrings [ "%i" ] [ ip ] entry);
+      in ''cp "$TMPDIR${lib.last parts}" "$CREDENTIALS_DIRECTORY/${lib.head parts}"''
+    ) (lib.toList unit.serviceConfig.LoadCredential)}
+  '';
+  # ExecStartPre renders the credentials and runs sing-box check.
+  server = unit: ''
+    ${credentials unit}
+    sed "s|/run/|$TMPDIR/run/|g" ${unit.serviceConfig.ExecStartPre} > render
+    (cd "$CREDENTIALS_DIRECTORY" && bash "$TMPDIR/render")
+  '';
 in
-assert config.system.build.toplevel.drvPath != "";
 assert config.services.openssh.settings.PermitRootLogin == "no";
 pkgs.runCommand "check-vps" {
-  nativeBuildInputs = vps-init.path ++ vps-vless.path ++ vps-subscription.path;
+  nativeBuildInputs = vps-init.path ++ vps-subscription.path ++ [ pkgs.mihomo ];
 } ''
+  set -euo pipefail
   umask 077
   cd "$TMPDIR"
-  export RUNTIME_DIRECTORY="$TMPDIR/identity" STATE_DIRECTORY="$TMPDIR/state"
-  mkdir "$RUNTIME_DIRECTORY" "$STATE_DIRECTORY" server subscription
-  ${check vps-init}
-  cp "$RUNTIME_DIRECTORY/node.json" original.json
-  mv vps-credentials/subscription-token token
-  ${check vps-init}
-  cmp original.json "$RUNTIME_DIRECTORY/node.json"
+  export CREDENTIALS_DIRECTORY
+  export RUNTIME_DIRECTORY="$TMPDIR/run/vps-init" STATE_DIRECTORY="$TMPDIR/state"
+  mkdir -p "$STATE_DIRECTORY" var/lib etc/vps run/{vps-init,vps-address,sing-box,vps-hysteria2}
 
-  export CREDENTIALS_DIRECTORY="$RUNTIME_DIRECTORY"
-  RUNTIME_DIRECTORY="$TMPDIR/server" ${check vps-vless}
-  mkdir client
-  cp original.json client/node.json
-  cp token client/token
-  echo 203.0.113.10 > client/public-ip
-  CREDENTIALS_DIRECTORY="$TMPDIR/client" RUNTIME_DIRECTORY="$TMPDIR/subscription" \
-    ${check vps-subscription} >/dev/null
-  jq -e --slurpfile server server/config.json '
-    .proxies[0].uuid == $server[0].listeners[0].users[0].uuid and
-    .proxies[0].server == "203.0.113.10" and
-    .rules[-2:] == ["NETWORK,UDP,REJECT", "MATCH,VPS"]
-  ' subscription/site/config.yaml
-  mihomo -t -d "$TMPDIR/subscription/site" -f "$TMPDIR/subscription/site/config.yaml"
+  ${script vps-init}
+  sha256sum var/lib/vps-credentials/* > identity
+  ${script vps-init}
+  sha256sum --check identity
+
+  echo '{"type":"socks","tag":"upstream","server":"192.0.2.1","server_port":1080}' > etc/vps/upstream.json
+  ${server sing-box}
+  cert=var/lib/vps-subscription/certificates/acme-v02.api.letsencrypt.org-directory/${ip}
+  mkdir -p "$cert"
+  openssl req -x509 -newkey ed25519 -nodes -subj /CN=${ip} -addext subjectAltName=IP:${ip} \
+    -keyout "$cert/${ip}.key" -out "$cert/${ip}.crt"
+  ${server config.systemd.services."vps-hysteria2@"}
+
+  echo ${ip} > etc/vps/public-ip
+  ${credentials vps-address}
+  RUNTIME_DIRECTORY="$TMPDIR/run/vps-address" ${vps-address.serviceConfig.ExecCondition}
+  ${credentials vps-subscription}
+  site="$TMPDIR/run/vps-subscription/site"
+  RUNTIME_DIRECTORY="$TMPDIR/run/vps-subscription" ${script vps-subscription}
+  mihomo -t -d "$site" -f "$site/config.yaml"
+  mihomo -t -d "$site" -f "$site/hy2.yaml"
+
+  # Syntax checks alone cannot catch a client using the wrong credentials.
+  jq -e --slurpfile v run/sing-box/config.json --slurpfile h run/vps-hysteria2/config.json '
+    [.proxies[].uuid // empty] == [$v[0].inbounds[].users[].uuid] and
+    (.proxies[] | select(.type == "hysteria2") | .password == $h[0].inbounds[0].users[0].password)
+  ' "$site/hy2.yaml"
+
+  # A missing subscription token must not block REALITY. A mismatched key must.
+  rm var/lib/vps-credentials/subscription-token
+  ${script vps-init}
+  wg genkey | tr -- "+/" "-_" | tr -d "=" > var/lib/vps-credentials/reality-private-key
+  if ${script vps-init}; then exit 1; fi
   touch "$out"
 ''

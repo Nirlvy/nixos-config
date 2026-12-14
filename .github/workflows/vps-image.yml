@@ -1,7 +1,14 @@
-name: Build VPS GCE image
+name: Build VPS image
 
 on:
   workflow_dispatch:
+    inputs:
+      platform:
+        type: choice
+        description: Image target
+        options: [gce, ec2]
+        default: gce
+        required: true
 
 concurrency: vps-image-${{ github.ref }}
 
@@ -16,17 +23,23 @@ jobs:
         with:
           persist-credentials: false
       - uses: cachix/install-nix-action@v32
-      - name: Build NixOS GCE image
+      - name: Build NixOS disk image
+        env:
+          PLATFORM: ${{ inputs.platform }}
         run: |
           test -c /dev/kvm
           # The Nix daemon's build users need access on this ephemeral runner.
           sudo chmod a+rw /dev/kvm
-          image=$(nix build --no-write-lock-file --no-link --print-out-paths .#vps-gce-image)
-          cp -- "$image"/*.raw.tar.gz "$RUNNER_TEMP/vps-gce.raw.tar.gz"
+          image=$(nix build --no-write-lock-file --no-link --print-out-paths ".#vps-$PLATFORM-image")
+          if [[ $PLATFORM == gce ]]; then
+            cp -- "$image"/*.raw.tar.gz "$RUNNER_TEMP/vps-gce.raw.tar.gz"
+          else
+            gzip -1c "$image"/*.vhd > "$RUNNER_TEMP/vps-ec2.vhd.gz"
+          fi
       - uses: actions/upload-artifact@v7
         with:
-          name: vps-gce
-          path: ${{ runner.temp }}/vps-gce.raw.tar.gz
+          name: vps-${{ inputs.platform }}
+          path: ${{ runner.temp }}/vps-${{ inputs.platform }}.*.gz
           if-no-files-found: error
           retention-days: 7
           compression-level: 0

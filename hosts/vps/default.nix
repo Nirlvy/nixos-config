@@ -1,12 +1,14 @@
-{ lib, pkgs, ... }:
+{ config, lib, pkgs, ... }:
 let
-  ports = { subscription = 8443; vless = 18443; };
-  guarded = "${toString ports.subscription}, ${toString ports.vless}";
+  ports = { subscription = 8443; proxy = 443; };
+  guarded = "${toString ports.subscription}, ${toString ports.proxy}";
 in
 {
   imports = [
+    ./options.nix
     ../../modules/base/memory.nix
-    ../../modules/base/network/proxy/vless-server.nix
+    ../../modules/base/network/proxy/vps-init.nix
+    ../../modules/base/network/proxy/vps-server.nix
     ../../modules/base/network/proxy/vps-subscription.nix
     ../../modules/base/network/easytier-discovery.nix
   ];
@@ -14,12 +16,12 @@ in
   # Keep the listener, subscription and firewall ports in sync.
   _module.args.vpsPorts = ports;
 
-  systemd.services = lib.genAttrs [
-    "vps-vless"
+  systemd.services = lib.genAttrs ([
+    "sing-box"
     "vps-subscription"
     "vps-easytier-discovery"
-  ] (name: {
-    wantedBy = [ "multi-user.target" ];
+  ] ++ lib.optional config.vps.hysteria2 "vps-hysteria2@") (name: {
+    wantedBy = lib.mkDefault (lib.optional (name != "vps-hysteria2@") "multi-user.target");
     wants = [ "network-online.target" ];
     after = [ "network-online.target" ];
     serviceConfig = {
@@ -36,7 +38,7 @@ in
       UMask = "0077";
       Restart = "on-failure";
       RestartSec = lib.mkDefault "5s";
-      StateDirectory = lib.mkDefault name;
+      StateDirectory = lib.mkDefault (lib.removeSuffix "@" name);
       StateDirectoryMode = "0700";
     };
   });
@@ -89,6 +91,20 @@ in
       findtime = "10m";
       maxretry = 5;
       bantime = "1h";
+    };
+    jails.vps-reality = {
+      # Count only invalid REALITY handshakes, never a peer dial error or a bare SYN.
+      filter.Definition = {
+        journalmatch = "_SYSTEMD_UNIT=sing-box.service";
+        failregex = ''^\S+ sing-box\[\d+\]: \S+ \[\S+ \S+\] inbound/vless\[reality\]: process connection from <ADDR>:\d+: TLS handshake: REALITY: processed invalid connection$'';
+      };
+      settings = {
+        port = ports.proxy;
+        protocol = "tcp";
+        findtime = "1m";
+        maxretry = 10;
+        bantime = "10m";
+      };
     };
   };
 
