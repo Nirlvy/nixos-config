@@ -6,7 +6,7 @@
 }:
 stdenv.mkDerivation {
   name = "waydroid_script";
-  version = "2024-01-20";
+  version = "0-unstable-2026-11-14";
 
   src = fetchFromGitHub {
     owner = "casualsnek";
