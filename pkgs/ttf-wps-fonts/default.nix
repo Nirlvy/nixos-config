@@ -9,7 +9,7 @@ let
 in
 stdenvNoCC.mkDerivation {
   pname = pname;
-  version = "2024-1-10";
+  version = "2.0-unstable-2024-06-09";
 
   src = fetchFromGitHub {
     owner = owner;

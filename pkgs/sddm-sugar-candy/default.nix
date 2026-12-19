@@ -14,7 +14,7 @@
 }:
 stdenvNoCC.mkDerivation rec {
   pname = "sddm-sugar-candy";
-  version = "2024-07-07";
+  version = "1.6-unstable-2024-07-07";
 
   src = fetchFromGitHub {
     owner = "Kangie";
