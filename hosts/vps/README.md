@@ -2,11 +2,48 @@
 
 所有机器共用 `nixosModules.vps`。在机器上只有一个重建入口 `/etc/nixos#vps`。磁盘、引导、云平台登录与镜像格式留在平台层。服务端使用 sing-box，客户端继续使用 mihomo 或 Clash Party。默认启用 VLESS + Vision + REALITY 和 Hysteria2。REALITY 可以先用，Hysteria2 等当前地址的证书有效后自动启动。
 
-## 已有 VPS 升级与回滚
+## 通用 KVM 首次安装
+
+适用于有 root SSH、可用 kexec、至少 1.5 GiB 内存的 x86_64 Linux 单系统盘 VPS。模板在独立目录生成 `.#vps`，组合通用服务和 `vps-kvm`，不会把主机公钥和地址写入上游仓库。GPT 同时预留 BIOS 引导区和 512 MiB ESP，GRUB 支持 BIOS 和 UEFI 可移动路径，根分区为 ext4。已装好 NixOS 的机器直接看升级步骤。
+
+**首次安装会清空整块系统盘，更新回滚无法恢复原系统。** 先备份并确认有控制台或重装入口。在能构建 x86_64-linux 的管理机上准备 Nix（启用 flakes）、Bash、OpenSSH 和 jq，先用原系统 SSH 登录并核验主机指纹。
+
+```bash
+mkdir my-vps && cd my-vps
+nix flake init -t github:Nirlvy/nixos-config/main#vps
+# 先编辑 local.nix，再运行下面的命令
+bash install.sh root@HOST ~/.ssh/id_ed25519
+```
+
+- 在 `local.nix` 指定整盘设备（优先稳定的 by-id）、与本机私钥配对的公钥及备用公钥。私钥留在部署目录之外。模板只复制 `flake.nix`、`flake.lock` 和 `local.nix` 到目标机的 `/etc/nixos`。
+- 确认供应商确实提供 DHCP 后才能启用它。静态网络需填写 NixOS 下的接口名、地址、前缀、网关和 DNS。若使用 /32 或网关在子网外，另按供应商要求配置路由。原系统能联网不保证安装环境和新系统能联网。
+- 脚本检查密钥、架构、内存、kexec 开关、根盘归属和当前 IPv4 默认路由。核对显示的地址、路由与配置后，输入完整主机名和磁盘路径才会启动本机构建及 [nixos-anywhere](https://nix-community.github.io/nixos-anywhere/) 安装。重启后从控制台核对新 SSH 主机指纹，再以 `vps` 登录。
+- 可先在支持 KVM 的管理机执行 `nix build .#nixosConfigurations.vps.config.system.build.installTest`。仓库的 **VPS KVM installation** 工作流用临时公钥分别测试 BIOS 和 UEFI，不访问真实 VPS。
+
+## 已有 VPS 的防失联更新
+
+当前系统已有 `vps-deploy` 时，先备份本机配置和锁文件，再执行：
+
+```bash
+sudo nix flake update vps-config --flake /etc/nixos
+sudo vps-deploy test
+# 另开一个全新的 SSH 连接，核对登录、路由和服务后执行
+sudo vps-deploy confirm
+```
+
+构建成功后才启动 5 分钟回滚计时并试用新系统。试用期间不修改启动项。激活失败或 SSH 服务异常时立即尝试恢复，失联未确认时由 systemd 定时恢复，也可主动执行 `sudo vps-deploy rollback`。确认只保存试用过的系统。测试期间不要并行运行其他重建命令。回滚只切换系统，不还原本地文件、锁文件或业务数据。旧系统没有这个命令时按下一节首次升级。
+
+## 带宽和磁盘维护
+
+- 默认使用 TCP BBR 和 FQ，用 `sysctl net.ipv4.tcp_congestion_control net.core.default_qdisc` 查看设置，重启后用 `tc qdisc show` 检查网卡实际队列。HY2 的 QUIC 拥塞控制独立。已安装 iperf3，无常驻测速服务，未额外放行端口。
+- 用 `vnstat -i 接口名 -m` 查看本机按月统计的收发流量，账单以供应商为准。
+- 默认每周清理超过 14 天的旧代及不再引用的存储路径，启用存储去重，最多并发 1 个构建，每个构建默认 2 核。可在 `local.nix` 覆盖，例如用 `nix.gc.automatic = false;` 关闭自动清理。
+
+## 从旧版迁移与手动回滚
 
 1. 先保留 SSH 恢复会话和旧系统代。安全备份 `/etc/nixos`（含锁文件）、`/etc/vps`、`/var/lib/vps-credentials` 和 Caddy 的 `/var/lib/private/vps-subscription`。旧凭据目录必须完整保留，重装系统时在首次启动前还原。已运行过的磁盘含私钥，勿做公开镜像。
 2. 云防火墙先增开 **TCP 443 和 UDP 443**，暂留旧的 TCP 18443。确保没有其他服务占用 443。需要保留原订阅 URL 时保留原来的 `/etc/vps/public-ip` 和令牌，确认下文的证书与登录设置。
-3. 确认上游版本。镜像内的 flake 默认跟踪 main。合并前测试请把本机 `inputs.vps-config.url` 暂改为 `github:Nirlvy/nixos-config/feat/vps-sing-box`。合并后改回 main 并更新锁。
+3. 确认上游版本。镜像内的 flake 默认跟踪 main。测试分支时同时修改模板来源和本机 `inputs.vps-config.url`，合并后改回 main 并更新锁。
 
 ```bash
 sudo nix flake update vps-config --flake /etc/nixos
@@ -92,7 +129,13 @@ EasyTier 保持独立，无公共入网口令。客户端用自己的网络名�
 
 Caddy 独占 ACME，关闭 TLS-ALPN-01 与 HTTP/3，签发失败不影响 REALITY。Hysteria2 复用订阅的 IPv4 或域名，无需设置 `vps.publicHost`。独立的 sing-box 进程由 `vps-hysteria2@地址.service` 管理。它仅取得对应证书链和私钥的凭据副本，校验通过才启动，续期触发重启。证书路径依赖 Caddy 的文件存储布局，变更 CA 或升级后需复查。订阅只在该服务实际监听 UDP 443 后列出 `VPS-HY2`，客户端保留证书校验。
 
-订阅只有一个 `VPS` 组，可选择 REALITY、就绪的 HY2 或 DIRECT。AI 流量与其他未匹配的流量共用这个选择。EasyTier、Windows 进程、服务器地址、局域网和国内流量保留直连。仅允许代理访问公网 IPv4 的 TCP 80/443。Hysteria2 使用 UDP 传输，同样遵守这条目的地限制。未匹配直连的 UDP 直接拒绝。
+`VPS` 仍是手动选择入口。新订阅默认选 `VPS-AUTO`，已有客户端可能保留原选择。自动组只使用 REALITY 和已就绪的 HY2，不会切到 DIRECT 或二级出口。HY2 就绪后需刷新订阅才会加入。
+
+- `VPS-AUTO` 每 300 秒按需探测 HTTP 响应延迟，容差 50 毫秒。它不测下载带宽。
+- `VPS-FAILOVER` 按顺序优先用 REALITY，探测失败后用可用的 HY2。两组使用同一个 HTTPS 204 网址，超时 5 秒。
+- 仍可手动指定单个节点、DIRECT 或已配置的 `VPS-REALITY-ISP`。
+
+AI 流量与其他未匹配的流量共用这个选择。EasyTier、Windows 进程、服务器地址、局域网和国内流量保留直连。仅允许代理访问公网 IPv4 的 TCP 80/443。Hysteria2 使用 UDP 传输，同样遵守这条目的地限制。未匹配直连的 UDP 直接拒绝。
 
 ## 可选二级出口
 

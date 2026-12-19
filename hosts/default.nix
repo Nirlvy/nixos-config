@@ -1,7 +1,13 @@
 { self, inputs, ... }:
 {
+  flake.templates.vps = {
+    path = ./vps/template;
+    description = "Standalone x86_64 KVM deployment for nixos-anywhere";
+  };
+
   flake.nixosModules = {
     vps = ./vps;
+    vps-kvm.imports = [ inputs.disko.nixosModules.disko ./vps/kvm.nix ];
     vps-ec2 = ./vps/ec2.nix;
     vps-gce = ./vps/gce.nix;
   };

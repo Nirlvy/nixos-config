@@ -24,6 +24,18 @@ let
       skip-cert-verify = false;
     };
   nodes = map (p: p.name) proxies;
+  # Never probe or fall back to the optional ISP exit or DIRECT.
+  probe = {
+    proxies = [ "VPS-REALITY" ] ++ lib.optional cfg.hysteria2 "VPS-HY2";
+    url = "https://www.gstatic.com/generate_204";
+    interval = 300;
+    timeout = 5000;
+    lazy = true;
+  };
+  groups = [
+    (probe // { name = "VPS-AUTO"; type = "url-test"; tolerance = 50; })
+    (probe // { name = "VPS-FAILOVER"; type = "fallback"; })
+  ];
   template = (pkgs.formats.json { }).generate "vps-subscription.json" {
     mode = "rule";
     mixed-port = 7890;
@@ -32,8 +44,12 @@ let
     geo-auto-update = false;
     inherit proxies;
     proxy-groups = [
-      { name = "VPS"; type = "select"; proxies = nodes ++ [ "DIRECT" ]; }
-    ];
+      {
+        name = "VPS";
+        type = "select";
+        proxies = map (g: g.name) groups ++ nodes ++ [ "DIRECT" ];
+      }
+    ] ++ groups;
     rules = [
       "PROCESS-NAME,easytier-core.exe,DIRECT"
       "PROCESS-NAME,easytier-gui.exe,DIRECT"
