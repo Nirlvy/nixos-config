@@ -19,6 +19,7 @@ cat > local.nix <<NIX
   disko.tests.efi = ${1:?pass true for UEFI or false for BIOS};
   disko.tests.extraChecks = ''
     machine.wait_for_unit("sshd.service")
+    machine.wait_until_succeeds("vnstat -i \$(ls /sys/class/net | grep -vx lo | head -1)", timeout=60)
     machine.wait_for_unit("vnstat.service")
     machine.succeed("test -x /run/current-system/sw/bin/vps-deploy")
     machine.succeed("test -s /etc/ssh/authorized_keys.d/vps")

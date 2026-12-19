@@ -19,7 +19,19 @@
     };
   };
 
-  services.vnstat.enable = lib.mkDefault true;
+  services.vnstat = {
+    enable = lib.mkDefault true;
+    settings.AlwaysAddNewInterfaces = lib.mkDefault 1;
+  };
+  # A hotplugged NIC can appear after network.target. vnstatd may exit
+  # on the first boot when both the database and interface list are empty.
+  systemd.services.vnstat = lib.mkIf config.services.vnstat.enable {
+    serviceConfig = {
+      Restart = "on-failure";
+      RestartSec = "5s";
+    };
+  };
+
   environment.systemPackages = [
     pkgs.iperf3
     (pkgs.writeShellApplication {
