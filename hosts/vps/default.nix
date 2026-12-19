@@ -6,6 +6,7 @@ in
 {
   imports = [
     ./options.nix
+    ./maintenance.nix
     ../../modules/base/memory.nix
     ../../modules/base/network/proxy/vps-init.nix
     ../../modules/base/network/proxy/vps-server.nix
