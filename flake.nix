@@ -3,6 +3,10 @@
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
+    disko = {
+      url = "github:nix-community/disko";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
     # nixpkgs-unstable.url = "github:NixOS/nixpkgs/master";
     # nixos-wsl = {
     #   url = "github:nix-community/NixOS-WSL/main";

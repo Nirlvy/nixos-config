@@ -63,6 +63,17 @@ pkgs.runCommand "check-vps" {
   mihomo -t -d "$site" -f "$site/config.yaml"
   mihomo -t -d "$site" -f "$site/hy2.yaml"
 
+  # Both automatic groups must stay native, including before HY2 is ready.
+  for file in config hy2; do
+    jq -e --arg file "$file" '
+      (["VPS-REALITY"] + (if $file == "hy2" then ["VPS-HY2"] else [] end)) as $native |
+      ."proxy-groups" as $g |
+      $g[0].proxies == (["VPS-AUTO", "VPS-FAILOVER"] + [.proxies[].name] + ["DIRECT"]) and
+      [$g[1:][] | .type] == ["url-test", "fallback"] and
+      all($g[1:][]; .proxies == $native and .interval > 0 and .url != null)
+    ' "$site/$file.yaml"
+  done
+
   # Syntax checks alone cannot catch a client using the wrong credentials.
   jq -e --slurpfile v run/sing-box/config.json --slurpfile h run/vps-hysteria2/config.json '
     [.proxies[].uuid // empty] == [$v[0].inbounds[].users[].uuid] and
