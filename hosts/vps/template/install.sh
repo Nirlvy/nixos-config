@@ -5,10 +5,19 @@ umask 077
 die() { echo "$*" >&2; exit 1; }
 prepare=false
 if [[ ${1:-} == --prepare ]]; then prepare=true; shift; fi
-[[ $# == 2 && $1 =~ ^root@[a-zA-Z0-9._-]+$ ]] \
-  || die "Usage: bash install.sh [--prepare] root@HOST SSH_PRIVATE_KEY"
+usage() { die "Usage: bash install.sh [--prepare] root@HOST SSH_PRIVATE_KEY [--authorized-key FILE.pub]..."; }
+[[ $# -ge 2 && $1 =~ ^[a-z_][a-z0-9_-]*@[a-zA-Z0-9._-]+$ ]] || usage
 target=$1
 identity=$2
+shift 2
+if ! $prepare && [[ $target != root@* ]]; then die "Only --prepare accepts a non-root login."; fi
+key_files=()
+while (( $# )); do
+  [[ $1 == --authorized-key && $# -ge 2 ]] || usage
+  [[ -f $2 && -r $2 ]] || die "Cannot read public key file: $2"
+  key_files+=("$2")
+  shift 2
+done
 installer=github:nix-community/nixos-anywhere/d4613c2d04de3d3e0208f8dc1fcbdd0b655b3d4a
 [[ -f local.nix && ! -L local.nix && ! -L flake.lock ]] || die "Expected regular deployment files."
 public=$(ssh-keygen -y -f "$identity" | cut -d ' ' -f 1-2)
@@ -28,6 +37,7 @@ if [[ -f flake.lock ]]; then
 fi
 nix flake lock "$dir"
 python=$(nix build --no-link --print-out-paths "$dir#nixosConfigurations.vps.pkgs.python3")
+nix eval --json "$dir#nixosConfigurations.vps.config.vps.authorizedKeys" > "$stage/existing-keys"
 
 probe() {
   ssh -T -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes -o PreferredAuthentications=publickey \
@@ -43,10 +53,10 @@ root=$(findmnt -nro SOURCE /)
 [[ -b $root ]] || { echo "Expected a block device mounted at /" >&2; exit 1; }
 drive=$(lsblk -snrpo NAME,TYPE "$root" | awk '$2 == "disk" {print $1} $2 != "disk" && $2 != "part" {exit 1}') \
   || { echo "Expected a plain disk or partition for /" >&2; exit 1; }
+[[ -b $drive ]] || { echo "Expected a single disk backing /" >&2; exit 1; }
 disks=$(lsblk -dnrpo NAME,TYPE | awk '$2 == "disk" {print $1}')
-[[ -b $drive && $drive == "$disks" ]] || { echo "Expected a single system disk" >&2; exit 1; }
 size=$(lsblk -dnbo SIZE "$drive")
-printf '%s\0%s\0' "$drive" "$size"
+printf '%s\0' "$drive" "$size" "$disks"
 for path in /dev/disk/by-id/*; do
   if [[ $path -ef $drive ]]; then printf '%s\n' "$path"; fi
 done
@@ -70,7 +80,8 @@ REMOTE
 }
 
 probe > "$stage/inventory"
-"$python/bin/python3" -I detect.py "$stage/original" "$public" < "$stage/inventory" > "$stage/plan"
+"$python/bin/python3" -I detect.py "$stage/original" "$stage/existing-keys" "$public" \
+  "${key_files[@]}" < "$stage/inventory" > "$stage/plan"
 jq -rj .local "$stage/plan" > "$dir/local.nix"
 cfg=$(nix eval --json "$dir#nixosConfigurations.vps.config" --apply 'c: {
   disks = builtins.attrNames c.disko.devices.disk;
@@ -95,8 +106,10 @@ disk=$(jq -r .disk <<<"$cfg")
 [[ $disk =~ ^/dev/[a-zA-Z0-9_./:+-]+$ && $disk != *..* ]] || die "Invalid disk path."
 jq -e --arg disk "$disk" '.paths | index($disk) != null' "$stage/plan" >/dev/null \
   || die "The configured disk does not match the current root disk."
-jq -e --arg key "$public" 'any(.keys[]; . == $key or startswith($key + " "))' <<<"$cfg" >/dev/null \
-  || die "SSH identity does not match any key in vps.authorizedKeys."
+jq -e --slurpfile plan "$stage/plan" '
+  [.keys[] | [scan("[^[:space:]]+")][0:2] | join(" ")] as $keys |
+  ($plan[0].requested - $keys) == []
+' <<<"$cfg" >/dev/null || die "Installer or additional key missing from vps.authorizedKeys. Check local.nix."
 
 # Save only an evaluated candidate. Preserve hand-written settings and avoid partial writes.
 save() {
@@ -120,8 +133,8 @@ echo "原系统 $target"
 jq '{disk: .paths[-1], sizeGiB: ((.bytes / 1073741824 * 100 | round) / 100), interfaces, ipv4, ipv6}' "$stage/plan"
 echo "即将使用的 NixOS 配置 (local.nix)"
 jq 'del(.keys,.system,.disks) + {keyCount:(.keys|length)}' <<<"$cfg"
-echo "安装用 SSH 公钥指纹"
-ssh-keygen -lf - <<<"$public"
+echo "本次指定的 SSH 公钥指纹（第一把用于安装）"
+jq -r '.requested[]' "$stage/plan" | ssh-keygen -lf -
 if $prepare; then echo "已保存 local.nix 和 flake.lock，未启动安装。"; exit 0; fi
 
 echo "请核对网络、备份和控制台入口。继续会清空整块系统盘，直接回车取消。"

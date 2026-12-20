@@ -3,6 +3,7 @@
 import ipaddress
 import json
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -92,14 +93,52 @@ def network(links, routes, routes6, resolvers, methods):
     return "\n  ".join(lines)
 
 
+def public_keys(identity, files):
+    """Validate plain OpenSSH public keys before interpolating them into Nix."""
+    require(re.fullmatch(r"[\w.@+-]+ [A-Za-z0-9+/]+=*", identity), "Invalid installer key.")
+    keys = [identity]
+    for path in files:
+        lines = Path(path).read_text(encoding="utf-8-sig").splitlines()
+        entries = [s.strip() for s in lines if s.strip() and not s.lstrip().startswith("#")]
+        require(entries, f"No SSH public key in {path}.")
+        for entry in entries:
+            key = " ".join(entry.split(maxsplit=2)[:2])
+            require(re.fullmatch(r"[\w.@+-]+ [A-Za-z0-9+/]+=*", key)
+                    and subprocess.run(["ssh-keygen", "-lf", "-"], input=key + "\n",
+                                       text=True, capture_output=True).returncode == 0,
+                    f"Expected plain OpenSSH public keys in {path}.")
+            if key not in keys:
+                keys.append(key)
+    return keys
+
+
+def add_keys(source, existing, requested):
+    # Once prepared, changing the login identity must not silently authorize it.
+    first = "    # @key@\n"
+    extra = "    # @extra-keys@\n"
+    marker = first if first in source else extra
+    if marker not in source:
+        return source  # The installer verifies all requested keys after evaluation.
+    require(source.count(marker) == 1, "Duplicate key marker in local.nix.")
+    # Avoid adding unrestricted duplicates of existing entries with key options.
+    present = {word for entry in existing for word in entry.split()}
+    pending = requested if marker == first else requested[1:]
+    additions = "".join(f'    "{key}"\n' for key in pending if key.split()[1] not in present)
+    return source.replace(marker, additions + extra)
+
+
 def main():
     source = Path(sys.argv[1]).read_text()
-    public = sys.argv[2]
-    require(re.fullmatch(r"[\w.@+-]+ [A-Za-z0-9+/]+=*", public), "Invalid OpenSSH public key.")
     # NUL framing keeps iproute2 JSON separate from plain text without requiring
     # jq or Python on the original VPS. Never splice shell output into Nix code.
-    disk, size, aliases, links, routes, routes6, dns, hints = sys.stdin.read().split("\0")
+    disk, size, disks, aliases, links, routes, routes6, dns, hints = sys.stdin.read().split("\0")
     require(re.fullmatch(r"/dev/[a-zA-Z0-9]+", disk) and int(size) > 0, "Invalid root disk.")
+    # lsblk reports compressed RAM devices as disks. The only remaining disk
+    # must still be the one backing /, including when / itself is on zram.
+    drives = [d for d in disks.splitlines() if not re.fullmatch(r"/dev/zram[0-9]+", d)]
+    require(drives == [disk], "Expected a single system disk.")
+    requested = public_keys(sys.argv[3], sys.argv[4:])
+    source = add_keys(source, json.loads(Path(sys.argv[2]).read_text()), requested)
     ids = [x for x in aliases.splitlines()
            if re.fullmatch(r"/dev/disk/by-id/[a-zA-Z0-9_:+.-]+", x) and ".." not in x]
     paths = ids + [disk]
@@ -117,9 +156,9 @@ def main():
         else:
             source = source.replace("  # @network@\n", rendered)
     source = source.replace("  # @disk@\n", f'  disko.devices.disk.main.device = "{paths[0]}";\n')
-    source = source.replace("    # @key@\n", f'    "{public}"\n')
     json.dump({
-        "local": source, "paths": paths, "bytes": int(size), "ipv4": defaults, "ipv6": defaults6,
+        "local": source, "requested": requested, "paths": paths, "bytes": int(size),
+        "ipv4": defaults, "ipv6": defaults6,
         "interfaces": {
             i["ifname"]: {
                 "mac": i.get("address"),
@@ -133,5 +172,5 @@ def main():
 if __name__ == "__main__":
     try:
         main()
-    except (KeyError, ValueError, TypeError) as error:
-        raise SystemExit(f"Unsupported disk or network inventory ({error}). Check local.nix manually.")
+    except (KeyError, ValueError, TypeError, OSError) as error:
+        raise SystemExit(f"Cannot prepare local.nix ({error}).")
