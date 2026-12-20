@@ -4,6 +4,9 @@ repo=$PWD
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 ssh-keygen -q -t ed25519 -N "" -f "$work/id"
+ssh-keygen -q -t ed25519 -N "" -f "$work/second"
+ssh-keygen -q -t ed25519 -N "" -f "$work/spare"
+printf '%s\r\n' "$(cat "$work/second.pub")" > "$work/windows key.pub"
 mkdir "$work/host"
 cd "$work/host"
 nix flake init -t "$repo#vps"
@@ -31,16 +34,17 @@ cat > "$work/bin/ssh" <<'SSH'
 #!/usr/bin/env bash
 set -euo pipefail
 cat >/dev/null
-printf '%s\0' /dev/vda 32212254720 ""
+printf '%s\0' /dev/vda 32212254720 "$DISKS" ""
 printf '%s\0' '[{"ifname":"eth0","address":"52:54:00:12:34:56","link_type":"ether","addr_info":[
   {"scope":"global","family":"inet","local":"192.0.2.10","prefixlen":24}'"$V6"']}]'
 printf '%s\0' '[{"dev":"eth0","gateway":"192.0.2.1","protocol":"'"$MODE"'"}]' "$ROUTES6" "127.0.0.53 192.0.2.53"
 SSH
 chmod +x "$work/bin/ssh"
 prepare() {
-  PATH="$work/bin:$PATH" bash install.sh --prepare root@192.0.2.10 "$work/id" </dev/null
+  PATH="$work/bin:$PATH" bash install.sh --prepare admin@192.0.2.10 "$work/id" "$@" </dev/null
 }
 cp local.nix template
+export DISKS=$'/dev/vda\n/dev/zram0\n/dev/zram12'
 export V6="" ROUTES6="[]" MODE="unknown"
 if prepare; then echo "Accepted ambiguous network" >&2; exit 1; fi
 cmp template local.nix
@@ -55,12 +59,23 @@ if [[ $efi == true ]]; then
   cp template local.nix
 fi
 MODE=dhcp V6="" ROUTES6="[]"
-prepare
+if [[ $efi == false ]]; then
+  if DISKS="$DISKS"$'\n/dev/vdb' prepare >reject.log 2>&1; then exit 1; fi
+  grep -F 'Expected a single system disk' reject.log
+  if prepare --authorized-key "$work/second" >reject.log 2>&1; then exit 1; fi
+  grep -F 'Expected plain OpenSSH public keys' reject.log
+  cmp template local.nix
+fi
+prepare --authorized-key "$work/windows key.pub" --authorized-key "$work/spare.pub" \
+  --authorized-key "$work/id.pub" --authorized-key "$work/second.pub"
 grep -F 'networking.useDHCP = true;' local.nix
-grep -F "$(cut -d ' ' -f 1-2 "$work/id.pub")" local.nix
+for name in id second spare; do
+  test "$(grep -Fc "$(cut -d ' ' -f 1-2 "$work/$name.pub")" local.nix)" = 1
+done
 if [[ $efi == false ]]; then
   cp local.nix prepared
-  if PATH="$work/bin:$PATH" bash install.sh root@192.0.2.10 "$work/id" <<<"yes" >cancel.log 2>&1; then
+  if PATH="$work/bin:$PATH" bash install.sh root@192.0.2.10 "$work/id" \
+    --authorized-key "$work/second.pub" <<<"yes" >cancel.log 2>&1; then
     echo "Expected an explicit disk confirmation" >&2
     exit 1
   fi
@@ -78,6 +93,8 @@ cat > local.nix <<NIX
     machine.wait_for_unit("vnstat.service")
     machine.succeed("test -x /run/current-system/sw/bin/vps-deploy")
     machine.succeed("grep -F '$(cut -d ' ' -f 2 "$work/id.pub")' /etc/ssh/authorized_keys.d/$username")
+    machine.succeed("grep -F '$(cut -d ' ' -f 2 "$work/second.pub")' /etc/ssh/authorized_keys.d/$username")
+    machine.succeed("grep -F '$(cut -d ' ' -f 2 "$work/spare.pub")' /etc/ssh/authorized_keys.d/$username")
     machine.succeed("sudo -u $username sudo -n id -u | grep -x 0")
     machine.wait_until_succeeds("ps -t tty1 -o user= | grep -w $username", timeout=60)
     # NixOS test instrumentation reserves ttyS0 and explicitly masks its getty.
@@ -99,6 +116,7 @@ nix eval --json .#nixosConfigurations.vps --apply '
   in
   assert config.vps.username == "'"$username"'" && config.networking.hostName == "'"$hostname"'";
   assert admin.isNormalUser && admin.openssh.authorizedKeys.keys == config.vps.authorizedKeys;
+  assert builtins.length config.vps.authorizedKeys == 3;
   assert !(config.users.users ? vps);
   assert config.vps.consoleAutologin && config.services.getty.autologinUser == null;
   assert config.systemd.services."serial-getty@ttyS0".enable;

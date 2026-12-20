@@ -37,15 +37,25 @@ nix flake init --refresh -t github:Nirlvy/nixos-config/main#vps
 bash install.sh "root@$host" "$key"
 ```
 
+要同时授权其他设备，在私钥路径后重复使用 `--authorized-key`。例如从 WSL 安装，并加入 Windows 和备用设备的公钥时，在上一步用下面的命令替换安装命令。
+
+```bash
+bash install.sh "root@$host" "$key" \
+  --authorized-key "/mnt/c/Users/Windows用户名/.ssh/id_ed25519.pub" \
+  --authorized-key "$HOME/.ssh/backup.pub"
+```
+
+第一把公钥从安装私钥自动提取。每个附加文件可以包含一行或多行普通 OpenSSH 公钥，允许空行和以 `#` 开头的注释。脚本逐行校验、去除密钥注释并去重。私钥、无效公钥和带有 `command=` 等授权选项的条目会被拒绝。只加入可信设备的公钥，每把都能登录管理员账号并免密执行 `sudo`。
+
 模板包含 `flake.nix`、[`local.nix`](./template/local.nix)、[`install.sh`](./template/install.sh) 和 [`detect.py`](./template/detect.py)。管理机通过 Nix 获取锁定版本的 Python，原系统只需 Bash、常用 Linux 工具和支持 JSON 的 `ip`。私钥应放在部署目录外。
 
 脚本通过 SSH 只读检查原系统，在管理机从私钥提取公钥。它只替换 `local.nix` 的三个标记，保留用户名、主机名、备用公钥和其他手写设置。Nix 求值、磁盘和公钥检查通过后，在部署目录保存 `local.nix` 与 `flake.lock`。
 
 | 模板标记 | 自动填写的内容 | 需要核对的事项 |
 | --- | --- | --- |
-| `# @disk@` | 根分区所属的整盘，优先用 `/dev/disk/by-id/`，没有合适的别名时用设备名 | 核对容量和设备名。多盘、RAID、LVM、救援环境等不支持自动安装。 |
+| `# @disk@` | 根分区所属的整盘，优先用 `/dev/disk/by-id/`，没有合适的别名时用设备名 | 忽略 `/dev/zram0` 等内存压缩设备。其余磁盘必须只有一块且承载根文件系统。多盘、RAID、LVM、救援环境等不支持自动安装。 |
 | `# @network@` | 根据默认路由、地址和 ifupdown 配置判断 DHCP 或静态 IPv4。静态配置按 MAC 将网卡命名为 `vpswan0`，写入地址、前缀、网关和 DNS。 | 对照供应商控制台检查网络。多网卡、多地址、/32 静态地址、子网外网关或无法判断模式时需手动配置。 |
-| `# @key@` | 将 `ssh-keygen -y` 提取的公钥写入 `vps.authorizedKeys`，不保留私钥注释 | 核对公钥指纹。可另加 Windows、WSL 或备用公钥，每把公钥都能以管理员身份登录。 |
+| `# @key@` | 把安装密钥对应的公钥和附加公钥填入 `vps.authorizedKeys` | 核对公钥总数和本次指定的指纹。首次生成后保留 `# @extra-keys@` 标记，便于后续追加公钥。 |
 
 单个静态 IPv6 地址和同网卡的默认网关会一并写入。动态 IPv6 配合路由器通告时保留自动配置。无法明确识别时脚本会在安装前退出。
 
@@ -61,7 +71,11 @@ cat local.nix
 nix build --no-link .#nixosConfigurations.vps.config.system.build.toplevel
 ```
 
-确认配置后运行 `bash install.sh "root@$host" "$key"`。重复执行会重新检查原系统、磁盘和密钥，不会重复追加公钥。自动生成的网络与当前探测结果不一致时，先核查变化原因。换机器请新建部署目录。
+已禁用 root SSH 的机器可在独立目录用普通账号预览，例如 `bash install.sh --prepare "vps@$host" "$key" --authorized-key "$HOME/.ssh/backup.pub"`。账号需要能读取磁盘和网络信息。预览仅在管理机当前目录生成文件，请勿在现有部署目录中测试。实际清盘安装仍要求原系统允许 root SSH。
+
+重复运行 `--prepare` 时，可用 `--authorized-key` 追加公钥。已有公钥会保留，同一把不会重复导入。更换安装私钥不会自动授权新身份。要撤销某把公钥，请从 `local.nix` 删除对应条目。手动维护完整列表时删掉密钥标记，确保所有命令行指定的密钥都已在列表中。
+
+确认配置后运行 `bash install.sh "root@$host" "$key"`。脚本会重新检查原系统、磁盘和密钥。自动生成的网络与当前探测结果不一致时，先核查变化原因。换机器请新建部署目录。
 
 需要手动配置某一项时，只替换对应的标记，其他项仍会自动填写。手动接管已生成的网络时，删除以 `# Detected network` 开头的注释并核实下方设置。若静态地址使用 /32 或子网外网关，按供应商要求配置额外路由。手填磁盘必须指向当前系统整盘，手填公钥列表也必须包含安装密钥。
 
