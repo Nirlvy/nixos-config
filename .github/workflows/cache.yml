@@ -40,7 +40,7 @@ jobs:
       - name: Evaluate Runtime system closure
         run: nix eval --no-write-lock-file --raw .#nixosConfigurations.Runtime.config.system.build.toplevel.drvPath
 
-      - name: Evaluate generic VPS and cloud images
+      - name: Evaluate generic VPS and EC2 image
         run: |
           nix eval --no-write-lock-file --raw --impure --expr '
             let flake = builtins.getFlake (toString ./.); in
@@ -54,8 +54,7 @@ jobs:
                 }
               ];
             }).config.system.build.toplevel.drvPath'
-          nix eval --no-write-lock-file --json .#packages.x86_64-linux \
-            --apply 'p: [ p.vps-gce-image.drvPath p.vps-ec2-image.drvPath ]'
+          nix eval --no-write-lock-file --raw .#packages.x86_64-linux.vps-ec2-image.drvPath
 
       - name: Check EC2, proxy identity and generated configurations
         run: |
