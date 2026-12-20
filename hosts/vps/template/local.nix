@@ -3,14 +3,18 @@
   # vps.username = "opsadmin";
   # networking.hostName = "edge-01";
 
-  # Required. Paste at least the public key matching the installer identity.
-  # Never put a private key here.
+  # install.sh fills the three marked lines. Replace a marker to set it manually.
+  # Keep private keys outside this directory. Extra public keys are optional.
   vps.authorizedKeys = [
+    # @key@
     # "ssh-ed25519 ... windows"
     # "ssh-ed25519 ... wsl"
   ];
 
-  # Required. Select the whole system disk and one network configuration.
+  # @disk@
+  # @network@
+
+  # Manual examples. Remove the matching marker before uncommenting.
   # disko.devices.disk.main.device = "/dev/vda";
   # Use DHCP only if the provider supports it, or adapt the static example.
   # networking.useDHCP = true;
