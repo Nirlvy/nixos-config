@@ -2,8 +2,9 @@
 let
   # Override individual instances only. services.getty.autologinUser would
   # also affect other virtual terminals, serial ports and container gettys.
-  console = {
-    overrideStrategy = "asDropin";
+  console = instance: {
+    # An explicitly disabled instance must mask the unit, not just its drop-in.
+    overrideStrategy = lib.mkIf config.systemd.services.${instance}.enable "asDropin";
     restartIfChanged = false;
     serviceConfig.ExecStart = [
       ""
@@ -27,8 +28,8 @@ in
   };
 
   config = lib.mkIf config.vps.consoleAutologin {
-    systemd.services."getty@tty1" = console;
-    systemd.services."serial-getty@ttyS0" = console // {
+    systemd.services."getty@tty1" = console "getty@tty1";
+    systemd.services."serial-getty@ttyS0" = console "serial-getty@ttyS0" // {
       # Do not delay boot on guests without a serial port.
       wantedBy = [ "dev-ttyS0.device" ];
     };

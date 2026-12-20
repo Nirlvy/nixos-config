@@ -23,8 +23,9 @@ cat > local.nix <<NIX
     machine.wait_for_unit("vnstat.service")
     machine.succeed("test -x /run/current-system/sw/bin/vps-deploy")
     machine.succeed("test -s /etc/ssh/authorized_keys.d/vps")
-    for unit in ["getty@tty1", "serial-getty@ttyS0"]:
-        machine.succeed(f"systemctl show {unit}.service -p ExecStart | grep -F -- '--autologin vps'")
+    machine.wait_until_succeeds("ps -t tty1 -o user= | grep -w vps", timeout=60)
+    # NixOS test instrumentation reserves ttyS0 and explicitly masks its getty.
+    machine.succeed("systemctl show serial-getty@ttyS0.service -p LoadState | grep -Fx LoadState=masked")
     machine.fail("systemctl show getty@tty2.service -p ExecStart | grep -F -- '--autologin'")
     machine.succeed("grep -x bbr /proc/sys/net/ipv4/tcp_congestion_control")
     machine.succeed("grep -x fq /proc/sys/net/core/default_qdisc")
@@ -40,8 +41,14 @@ nix eval --json .#nixosConfigurations.vps --apply '
     ssh = config.services.openssh.settings;
   in
   assert config.vps.consoleAutologin && config.services.getty.autologinUser == null;
+  assert config.systemd.services."serial-getty@ttyS0".enable;
+  assert builtins.elem "dev-ttyS0.device" config.systemd.services."serial-getty@ttyS0".wantedBy;
   assert !(off.systemd.services ? "getty@tty1") && !(off.systemd.services ? "serial-getty@ttyS0");
   assert ssh.AuthenticationMethods == "publickey" && ssh.PermitRootLogin == "no";
   assert !ssh.PasswordAuthentication && !ssh.KbdInteractiveAuthentication;
   true'
+# Inspect the production unit before the VM test driver reserves its serial port.
+serial=$(nix build --no-link --print-out-paths \
+  '.#nixosConfigurations.vps.config.systemd.units."serial-getty@ttyS0.service".unit')
+grep -F -- '--autologin vps' "$serial/serial-getty@ttyS0.service"
 nix build --no-link --no-write-lock-file -L .#nixosConfigurations.vps.config.system.build.installTest
