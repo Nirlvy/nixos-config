@@ -55,7 +55,7 @@ let
       "PROCESS-NAME,easytier-gui.exe,DIRECT"
       "PROCESS-NAME-WILDCARD,easytier*.exe,DIRECT"
       "PROCESS-NAME,easytier-core,DIRECT"
-      "IP-CIDR,${(import ../easytier-network.nix).subnet},DIRECT,no-resolve"
+      "IP-CIDR,${(import ../../easytier-network.nix).subnet},DIRECT,no-resolve"
       "GEOSITE,private,DIRECT"
       "GEOSITE,cn,DIRECT"
       "GEOIP,private,DIRECT,no-resolve"
@@ -122,7 +122,6 @@ let
   '';
 in
 {
-  imports = [ ./vps-address.nix ];
   networking.firewall.allowedTCPPorts = [ 80 vpsPorts.subscription ];
   systemd.services.vps-subscription = {
     description = "HTTPS Mihomo subscription";

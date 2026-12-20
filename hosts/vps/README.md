@@ -17,7 +17,8 @@ nix flake init -t github:Nirlvy/nixos-config/main#vps
 bash install.sh root@HOST ~/.ssh/id_ed25519
 ```
 
-- 在 `local.nix` 指定整盘设备（优先稳定的 by-id）、与本机私钥配对的公钥及备用公钥。私钥留在部署目录之外。模板只复制 `flake.nix`、`flake.lock` 和 `local.nix` 到目标机的 `/etc/nixos`。
+- 初始化会生成 `flake.nix`、`local.nix` 和 `install.sh`。安装脚本会运行 `nix flake lock` 生成 `flake.lock`，也可以事先手动生成。磁盘布局、引导及 QEMU 驱动由 `vps-kvm` 提供，无需另建 `hardware-configuration.nix`。
+- 在 `local.nix` 指定整盘设备（优先稳定的 by-id）、与本机私钥配对的公钥及备用公钥。私钥留在部署目录之外。脚本只复制 `flake.nix`、`flake.lock` 和 `local.nix` 到目标机的 `/etc/nixos`。
 - Windows 和 WSL 可各自生成一对密钥，将两把公钥分别加入 `users.users.vps.openssh.authorizedKeys.keys`。在 Windows 的 `%USERPROFILE%\.ssh\config` 中设置主机别名和对应私钥。主机地址、个人密钥和部署目录保留在本机。
 - 确认供应商确实提供 DHCP 后才能启用它。静态网络需填写 NixOS 下的接口名、地址、前缀、网关和 DNS。若使用 /32 或网关在子网外，另按供应商要求配置路由。原系统能联网不保证安装环境和新系统能联网。
 - 脚本检查密钥、架构、内存、kexec 开关、根盘归属和当前 IPv4 默认路由。核对显示的地址、路由与配置后，输入完整主机名和磁盘路径才会启动本机构建及 [nixos-anywhere](https://nix-community.github.io/nixos-anywhere/) 安装。重启后从控制台核对新 SSH 主机指纹，再以 `vps` 登录。
@@ -131,6 +132,8 @@ EasyTier 保持独立，无公共入网口令。客户端用自己的网络名�
 地址优先级为 `vps.publicHost`、`/etc/vps/public-ip` 中的手动 IPv4、两个 HTTPS 服务一致返回的公网 IPv4。后两种每 15 分钟检查一次，变化时重启订阅、切换 HY2 证书监听，REALITY 保持运行。探测失败时保留运行中的地址。若出站 NAT 与入站 IP 不同，请指定入站地址。手动文件只放地址，可以仅允许 root 读取。改动后运行 `sudo systemctl start vps-address`。固定域名模式自行维护 DNS，不进行 IP 探测。IP 变更后旧链接无法自动找到新 IP，请重新查询并导入。
 
 Caddy 独占 ACME，关闭 TLS-ALPN-01 与 HTTP/3，签发失败不影响 REALITY。Hysteria2 复用订阅的 IPv4 或域名，无需设置 `vps.publicHost`。独立的 sing-box 进程由 `vps-hysteria2@地址.service` 管理。它仅取得对应证书链和私钥的凭据副本，校验通过才启动，续期触发重启。证书路径依赖 Caddy 的文件存储布局，变更 CA 或升级后需复查。订阅只在该服务实际监听 UDP 443 后列出 `VPS-HY2`，客户端保留证书校验。
+
+代理、地址发现、凭据初始化、订阅与入站保护集中在 [VPS 代理模块](../../modules/base/network/proxy/vps/)。Hysteria2 确认监听后会创建权限为 `0644` 的空文件 `/run/vps-hysteria2/ready-地址`，供 Caddy 检查。包含凭据的 `config.json` 保持 `0600`。升级时可删除 `local.nix` 中为这个标记额外添加的 `chmod` 命令。
 
 `VPS` 仍是手动选择入口。新订阅默认选 `VPS-AUTO`，已有客户端可能保留原选择。自动组只使用 REALITY 和已就绪的 HY2，不会切到 DIRECT 或二级出口。HY2 就绪后需刷新订阅才会加入。
 

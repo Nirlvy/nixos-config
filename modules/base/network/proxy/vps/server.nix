@@ -136,6 +136,7 @@ in
   systemd.services."vps-hysteria2@" = lib.mkIf cfg.hysteria2 (lib.mkMerge [
     (server "vps-hysteria2" hy2)
     {
+      path = [ pkgs.iproute2 ];
       bindsTo = [ "vps-certificate@%i.path" ];
       after = [ "vps-certificate@%i.path" ];
       unitConfig.ConditionPathExists = [ "${cert}.crt" "${cert}.key" ];
@@ -160,11 +161,12 @@ in
         TimeoutStartSec = "20s";
         ExecStartPost = "${pkgs.writeShellScript "vps-hysteria2-ready" ''
           set -eu
-          until [[ $(${pkgs.iproute2}/bin/ss -H -4lune 'sport = :${toString port}') == *"uid:$UID "* ]]; do
+          until [[ $(ss -H -4lune 'sport = :${toString port}') == *"uid:$UID "* ]]; do
             kill -0 "$MAINPID" || exit 1
             sleep 0.2
           done
-          touch "$RUNTIME_DIRECTORY/ready-$1"
+          # Caddy opens this empty marker as a different user. Keep config.json private.
+          install -m 0644 /dev/null "$RUNTIME_DIRECTORY/ready-$1"
         ''} %i";
       };
     }

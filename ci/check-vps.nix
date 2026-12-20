@@ -9,6 +9,12 @@ let
     ];
   }) config pkgs;
   inherit (config.systemd.services) vps-init vps-address sing-box vps-subscription;
+  hy2 = config.systemd.services."vps-hysteria2@";
+  ready = lib.removeSuffix " %i" hy2.serviceConfig.ExecStartPost;
+  # Simulate socket ownership without binding a privileged port in the sandbox.
+  probe = pkgs.writeShellScriptBin "ss" ''
+    echo "uid:$UID "
+  '';
   ip = "203.0.113.10"; # TEST-NET-3
 
   # Use the real scripts and isolate each unit's LoadCredential files.
@@ -52,7 +58,16 @@ pkgs.runCommand "check-vps" {
   mkdir -p "$cert"
   openssl req -x509 -newkey ed25519 -nodes -subj /CN=${ip} -addext subjectAltName=IP:${ip} \
     -keyout "$cert/${ip}.key" -out "$cert/${ip}.crt"
-  ${server config.systemd.services."vps-hysteria2@"}
+  ${server hy2}
+  # Caddy must be able to open the empty marker under the service's 0077 umask.
+  (
+    export RUNTIME_DIRECTORY="$TMPDIR/run/vps-hysteria2"
+    export PATH="${probe}/bin:$PATH"
+    umask ${hy2.serviceConfig.UMask}
+    ${ready} ${ip}
+    test "$(stat -c '%a %s' "$RUNTIME_DIRECTORY/ready-${ip}")" = "644 0"
+    test "$(stat -c %a "$RUNTIME_DIRECTORY/config.json")" = 600
+  )
 
   echo ${ip} > etc/vps/public-ip
   ${credentials vps-address}

@@ -7,15 +7,19 @@ ssh-keygen -q -t ed25519 -N "" -f "$work/id"
 mkdir "$work/host"
 cd "$work/host"
 nix flake init -t "$repo#vps"
+for file in flake.nix local.nix install.sh; do test -s "$file"; done
+bash -n install.sh
 sed -i "s|github:Nirlvy/nixos-config/main|path:$repo|" flake.nix
 nix flake lock
+test -s flake.lock
 
-# Always use an ephemeral VM key, never a real operator key.
+# Fill in the generated template using an ephemeral VM key.
+sed -e 's|# disko.devices.disk.main.device|disko.devices.disk.main.device|' \
+    -e 's|# networking.useDHCP|networking.useDHCP|' \
+    -e "s|# \"ssh-ed25519 ... wsl\"|\"$(cat "$work/id.pub")\"|" local.nix > machine.nix
 cat > local.nix <<NIX
 {
-  disko.devices.disk.main.device = "/dev/vda";
-  networking.useDHCP = true;
-  users.users.vps.openssh.authorizedKeys.keys = [ "$(cat "$work/id.pub")" ];
+  imports = [ ./machine.nix ];
   disko.tests.efi = ${1:?pass true for UEFI or false for BIOS};
   disko.tests.extraChecks = ''
     machine.wait_for_unit("sshd.service")
