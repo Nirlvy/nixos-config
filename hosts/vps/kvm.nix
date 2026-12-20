@@ -7,6 +7,7 @@ in
   imports = [
     (modulesPath + "/profiles/qemu-guest.nix")
     ./disko.nix
+    ./kvm-console.nix
   ];
 
   # Require an explicit choice. A working network in the installer does not

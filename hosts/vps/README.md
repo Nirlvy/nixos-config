@@ -4,6 +4,8 @@
 
 ## 通用 KVM 首次安装
 
+**KVM 默认在本地终端 `tty1` 和首个串口 `ttyS0` 自动登录 `vps`。** 能打开这两个控制台的人可以直接执行免密 `sudo`。如果面板由多人共用，安装或升级前在 `local.nix` 设置 `vps.consoleAutologin = false;`。修改后重启生效，关闭自动登录不会主动结束已有会话。公网 SSH 仍要求公钥，禁止 root 登录。GCE 和 EC2 不使用此设置。
+
 适用于有 root SSH、可用 kexec、至少 1.5 GiB 内存的 x86_64 Linux 单系统盘 VPS。模板在独立目录生成 `.#vps`，组合通用服务和 `vps-kvm`，不会把主机公钥和地址写入上游仓库。GPT 同时预留 BIOS 引导区和 512 MiB ESP，GRUB 支持 BIOS 和 UEFI 可移动路径，根分区为 ext4。已装好 NixOS 的机器直接看升级步骤。
 
 **首次安装会清空整块系统盘，更新回滚无法恢复原系统。** 先备份并确认有控制台或重装入口。在能构建 x86_64-linux 的管理机上准备 Nix（启用 flakes）、Bash、OpenSSH 和 jq，先用原系统 SSH 登录并核验主机指纹。
@@ -16,6 +18,7 @@ bash install.sh root@HOST ~/.ssh/id_ed25519
 ```
 
 - 在 `local.nix` 指定整盘设备（优先稳定的 by-id）、与本机私钥配对的公钥及备用公钥。私钥留在部署目录之外。模板只复制 `flake.nix`、`flake.lock` 和 `local.nix` 到目标机的 `/etc/nixos`。
+- Windows 和 WSL 可各自生成一对密钥，将两把公钥分别加入 `users.users.vps.openssh.authorizedKeys.keys`。在 Windows 的 `%USERPROFILE%\.ssh\config` 中设置主机别名和对应私钥。主机地址、个人密钥和部署目录保留在本机。
 - 确认供应商确实提供 DHCP 后才能启用它。静态网络需填写 NixOS 下的接口名、地址、前缀、网关和 DNS。若使用 /32 或网关在子网外，另按供应商要求配置路由。原系统能联网不保证安装环境和新系统能联网。
 - 脚本检查密钥、架构、内存、kexec 开关、根盘归属和当前 IPv4 默认路由。核对显示的地址、路由与配置后，输入完整主机名和磁盘路径才会启动本机构建及 [nixos-anywhere](https://nix-community.github.io/nixos-anywhere/) 安装。重启后从控制台核对新 SSH 主机指纹，再以 `vps` 登录。
 - 可先在支持 KVM 的管理机执行 `nix build .#nixosConfigurations.vps.config.system.build.installTest`。仓库的 **VPS KVM installation** 工作流用临时公钥分别测试 BIOS 和 UEFI，不访问真实 VPS。

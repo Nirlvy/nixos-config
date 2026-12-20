@@ -23,9 +23,25 @@ cat > local.nix <<NIX
     machine.wait_for_unit("vnstat.service")
     machine.succeed("test -x /run/current-system/sw/bin/vps-deploy")
     machine.succeed("test -s /etc/ssh/authorized_keys.d/vps")
+    for unit in ["getty@tty1", "serial-getty@ttyS0"]:
+        machine.succeed(f"systemctl show {unit}.service -p ExecStart | grep -F -- '--autologin vps'")
+    machine.fail("systemctl show getty@tty2.service -p ExecStart | grep -F -- '--autologin'")
     machine.succeed("grep -x bbr /proc/sys/net/ipv4/tcp_congestion_control")
     machine.succeed("grep -x fq /proc/sys/net/core/default_qdisc")
   '';
 }
 NIX
+# Check the opt-out and keep public SSH authentication independent of getty.
+nix eval --json .#nixosConfigurations.vps --apply '
+  system:
+  let
+    inherit (system) config;
+    off = (system.extendModules { modules = [ { vps.consoleAutologin = false; } ]; }).config;
+    ssh = config.services.openssh.settings;
+  in
+  assert config.vps.consoleAutologin && config.services.getty.autologinUser == null;
+  assert !(off.systemd.services ? "getty@tty1") && !(off.systemd.services ? "serial-getty@ttyS0");
+  assert ssh.AuthenticationMethods == "publickey" && ssh.PermitRootLogin == "no";
+  assert !ssh.PasswordAuthentication && !ssh.KbdInteractiveAuthentication;
+  true'
 nix build --no-link --no-write-lock-file -L .#nixosConfigurations.vps.config.system.build.installTest
