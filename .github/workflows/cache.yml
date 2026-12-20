@@ -40,7 +40,7 @@ jobs:
       - name: Evaluate Runtime system closure
         run: nix eval --no-write-lock-file --raw .#nixosConfigurations.Runtime.config.system.build.toplevel.drvPath
 
-      - name: Evaluate generic VPS and EC2 image
+      - name: Evaluate generic VPS
         run: |
           nix eval --no-write-lock-file --raw --impure --expr '
             let flake = builtins.getFlake (toString ./.); in
@@ -54,12 +54,11 @@ jobs:
                 }
               ];
             }).config.system.build.toplevel.drvPath'
-          nix eval --no-write-lock-file --raw .#packages.x86_64-linux.vps-ec2-image.drvPath
 
-      - name: Check EC2, proxy identity and generated configurations
+      - name: Check VPS proxy identity and generated configurations
         run: |
           nix build --no-write-lock-file --no-link --impure --expr '
-            import ./ci/check-vps.nix { flake = builtins.getFlake (toString ./.); }'
+            import ./ci/vps/check.nix { flake = builtins.getFlake (toString ./.); }'
 
       - name: Test Neovim diagnostic float
         run: |

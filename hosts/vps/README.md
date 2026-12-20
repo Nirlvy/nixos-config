@@ -1,10 +1,12 @@
 # 通用 VPS
 
-所有机器共用 `nixosModules.vps`。在机器上只有一个重建入口 `/etc/nixos#vps`。磁盘、引导、云平台登录与镜像格式留在平台层。服务端使用 sing-box，客户端继续使用 mihomo 或 Clash Party。默认启用 VLESS + Vision + REALITY 和 Hysteria2。REALITY 可以先用，Hysteria2 等当前地址的证书有效后自动启动。
+所有机器共用 `nixosModules.vps`，重建入口为 `/etc/nixos#vps`。服务端使用 sing-box，客户端可用 Mihomo 或 Clash Party。默认启用 VLESS + Vision + REALITY 和 Hysteria2。REALITY 可以先用，Hysteria2 等当前地址的证书有效后自动启动。
+
+[通用服务](./default.nix) 和[维护脚本](./maintenance/) 适用于已有 NixOS 系统。[KVM 模块](./kvm/) 和[首次安装模板](./template/) 用于单盘重装。使用官方 AMI 的实例直接看 [EC2 部署](#使用-nixos-官方-ami-部署到-ec2)。
 
 ## 通用 KVM 首次安装
 
-**KVM 默认在本地终端 `tty1` 和首个串口 `ttyS0` 自动登录 `vps`。** 能打开这两个控制台的人可以直接执行免密 `sudo`。如果面板由多人共用，安装或升级前在 `local.nix` 设置 `vps.consoleAutologin = false;`。修改后重启生效，关闭自动登录不会主动结束已有会话。公网 SSH 仍要求公钥，禁止 root 登录。EC2 沿用平台登录方式。
+**KVM 默认在本地终端 `tty1` 和首个串口 `ttyS0` 自动登录 `vps`。** 能打开这两个控制台的人可以直接执行免密 `sudo`。如果面板由多人共用，安装或升级前在 `local.nix` 设置 `vps.consoleAutologin = false;`。修改后重启生效，关闭自动登录不会主动结束已有会话。公网 SSH 仍要求公钥，禁止 root 登录。
 
 适用于有 root SSH、可用 kexec、至少 1.5 GiB 内存的 x86_64 Linux 单系统盘 VPS。模板在独立目录生成 `.#vps`，组合通用服务和 `vps-kvm`，不会把主机公钥和地址写入上游仓库。GPT 同时预留 BIOS 引导区和 512 MiB ESP，GRUB 支持 BIOS 和 UEFI 可移动路径，根分区为 ext4。已装好 NixOS 的机器直接看升级步骤。
 
@@ -47,7 +49,7 @@ sudo vps-deploy confirm
 
 1. 先保留 SSH 恢复会话和旧系统代。安全备份 `/etc/nixos`（含锁文件）、`/etc/vps`、`/var/lib/vps-credentials` 和 Caddy 的 `/var/lib/private/vps-subscription`。旧凭据目录必须完整保留，重装系统时在首次启动前还原。已运行过的磁盘含私钥，勿做公开镜像。
 2. 云防火墙先增开 **TCP 443 和 UDP 443**，暂留旧的 TCP 18443。确保没有其他服务占用 443。需要保留原订阅 URL 时保留原来的 `/etc/vps/public-ip` 和令牌，确认下文的证书与登录设置。
-3. 确认上游版本。镜像内的 flake 默认跟踪 main。测试分支时同时修改模板来源和本机 `inputs.vps-config.url`，合并后改回 main 并更新锁。
+3. 确认上游版本。模板中的 `inputs.vps-config.url` 默认跟踪 main。测试分支时同时修改模板来源和本机 `inputs.vps-config.url`，合并后改回 main 并更新锁。
 
 ```bash
 sudo nix flake update vps-config --flake /etc/nixos
@@ -84,12 +86,23 @@ sudo vps-sub
 
 新装时在挂载好的目标系统上执行 `nixos-generate-config --root /mnt`，在 `/mnt/etc/nixos` 准备上述文件，确认引导和公钥后执行 `nixos-install --root /mnt --flake /mnt/etc/nixos#vps`。已安装 NixOS 的机器直接重建。保留原系统的 `system.stateVersion`。
 
-手动运行 Actions 的 **Build EC2 image** 可构建 x86_64 EC2 镜像。镜像预置 `flake.nix` 和空的 `local.nix`，首次重建时生成本机锁文件。EC2 镜像用 `vps-config.nixosModules.vps-ec2` 替代上例中的 `./hardware-configuration.nix`。
+### 使用 NixOS 官方 AMI 部署到 EC2
 
-| 平台 | 构建与部署 | 登录与恢复 |
-| --- | --- | --- |
-| EC2 | 可直接用官方 NixOS AMI。自建用 `nix build .#vps-ec2-image`，Actions 产物 `vps-ec2.vhd.gz` 解压后按 [AWS 磁盘导入流程](https://docs.aws.amazon.com/vm-import/latest/userguide/vmimport-import-snapshot.html) 导入 EBS 快照，再按磁盘引导模式注册 x86_64 HVM AMI。构建不会自动注册 AMI。 | `vps-ec2` 复用 NixOS Amazon 模块获取的实例公钥，仅为 `vps` 追加该来源。选好密钥对并允许 IMDSv2。只用原生 Amazon 模块时须事先为 `vps` 配置公钥。 |
-| Lightsail | 新建使用 [蓝图](https://docs.aws.amazon.com/lightsail/2016-11-28/api-reference/API_CreateInstances.html) 或 [Lightsail 自己的快照](https://docs.aws.amazon.com/lightsail/latest/userguide/lightsail-how-to-create-instance-from-snapshot.html)。没有把 EC2 AMI 或 VHD 反向导入 Lightsail 的入口。 | 已有可启动的 NixOS 可用通用模块。原地转换属于自维护安装，先备份快照并验证恢复手段。需要直接用 NixOS 镜像时优先 EC2。 |
+1. 从 [NixOS 官方 AMI 列表](https://nixos.github.io/amis/) 按区域选择 `x86_64` 镜像，核对发布者和镜像 ID。创建实例时选择 SSH 密钥对，允许访问 IMDSv2，在安全组中向管理地址放行 TCP 22，其他端口按下表开放。
+2. 从实例系统日志核对 SSH 主机指纹，按[官方首次登录说明](https://wiki.nixos.org/wiki/Install_NixOS_on_Amazon_EC2/en)用 `ssh -i ~/.ssh/KEY root@HOST` 登录。备份 `/etc/nixos`，保留这个会话。**AMI 已安装 NixOS，不要运行会清盘的 KVM 安装脚本。**
+3. 在 `/etc/nixos/flake.nix` 使用上面的示例，将 `./hardware-configuration.nix` 换成 AMI 自带的 `./configuration.nix`。确认该文件导入 NixOS 的 `virtualisation/amazon-image.nix`，保留原有引导、文件系统和 `system.stateVersion` 设置。无需引入 `vps-kvm`。
+4. 在管理机执行 `ssh-keygen -y -f ~/.ssh/KEY` 获取公钥。参照下节创建 `/etc/nixos/local.nix`，将输出的整行公钥作为字符串填入 `users.users.vps.openssh.authorizedKeys.keys`。**先填好公钥再试运行**，因为首次应用后将禁止 root 远程登录，实例密钥不会自动授权给 `vps`。
+
+在原 root 会话中试运行，先不修改启动项。
+
+```bash
+cd /etc/nixos
+previous=$(readlink -f /run/current-system)
+nix --extra-experimental-features 'nix-command flakes' flake lock
+nixos-rebuild test --flake /etc/nixos#vps
+```
+
+另开终端执行 `ssh -i ~/.ssh/KEY vps@HOST`，确认 `sudo -n id -u` 输出 `0`，核对路由和服务后执行 `sudo nixos-rebuild switch --flake /etc/nixos#vps`。若新会话无法登录，在原会话执行 `"$previous/bin/switch-to-configuration" test` 恢复旧系统。后续按上文的防失联更新流程操作。
 
 ## 登录与端口
 
@@ -107,9 +120,9 @@ sudo vps-sub
 }
 ```
 
-首次通过平台登录后，把自己的公钥填入 `local.nix`，按上文重建，保留原会话并从另一终端验证。公网直连用 `ssh vps@公网IP`，指定私钥用 `ssh -i ~/.ssh/id_ed25519 vps@公网IP`。
+公网直连用 `ssh vps@公网IP`，指定私钥用 `ssh -i ~/.ssh/id_ed25519 vps@公网IP`。更换公钥时保留原会话，从另一终端验证新密钥后再移除旧公钥。
 
-NixOS 负责主机防火墙及按来源限制新建 TCP 连接。云安全组、VPC 防火墙或 Lightsail 防火墙需另行放行，二者都允许才可从外网连接。
+NixOS 负责主机防火墙及按来源限制新建 TCP 连接。云安全组或供应商防火墙也需放行对应端口，二者都允许才可从外网连接。
 
 | 入站 | 用途 |
 | --- | --- |

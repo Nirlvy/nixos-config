@@ -4,8 +4,9 @@ let
   # Exercise both listeners and the optional outbound in one configuration.
   inherit (lib.nixosSystem {
     inherit system;
-    modules = with flake.nixosModules; [
-      vps vps-ec2 { vps.upstreamFile = "/etc/vps/upstream.json"; }
+    modules = [
+      flake.nixosModules.vps
+      { vps.upstreamFile = "/etc/vps/upstream.json"; }
     ];
   }) config pkgs;
   inherit (config.systemd.services) vps-init vps-address sing-box vps-subscription;

@@ -1,10 +1,10 @@
 { lib, pkgs, ... }:
 {
   imports = [
-    ./maintenance.nix
+    ./maintenance
     ../../modules/base/memory.nix
     ../../modules/base/network/proxy/vps
-    ../../modules/base/network/easytier-discovery.nix
+    ../../modules/base/network/easytier/discovery.nix
   ];
 
   systemd.services.vps-easytier-discovery =
@@ -32,7 +32,7 @@
       AuthenticationMethods = "publickey";
       PasswordAuthentication = false;
       KbdInteractiveAuthentication = false;
-      # Override amazon-image.nix's root key login, but allow a local mkForce.
+      # Override platform defaults while allowing a local mkForce.
       PermitRootLogin = lib.mkOverride 90 "no";
     };
   };

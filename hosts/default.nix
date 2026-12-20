@@ -7,15 +7,7 @@
 
   flake.nixosModules = {
     vps = ./vps;
-    vps-kvm.imports = [ inputs.disko.nixosModules.disko ./vps/kvm.nix ];
-    vps-ec2 = ./vps/ec2.nix;
-  };
-
-  perSystem = { system, ... }: {
-    packages.vps-ec2-image = (inputs.nixpkgs.lib.nixosSystem {
-      inherit system;
-      modules = [ self.nixosModules.vps ./vps/ec2-image.nix ];
-    }).config.system.build.images.amazon;
+    vps-kvm.imports = [ inputs.disko.nixosModules.disko ./vps/kvm ];
   };
 
   flake.nixosConfigurations =

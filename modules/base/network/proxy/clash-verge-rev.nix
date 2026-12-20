@@ -1,6 +1,6 @@
 { pkgs, ... }:
 let
-  mesh = import ../easytier-network.nix;
+  mesh = import ../easytier/network.nix;
 in
 {
   programs.clash-verge = {
