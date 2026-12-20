@@ -9,20 +9,14 @@
     vps = ./vps;
     vps-kvm.imports = [ inputs.disko.nixosModules.disko ./vps/kvm.nix ];
     vps-ec2 = ./vps/ec2.nix;
-    vps-gce = ./vps/gce.nix;
   };
 
-  perSystem = { system, ... }:
-    let
-      images = (inputs.nixpkgs.lib.nixosSystem {
-        inherit system;
-        modules = [ self.nixosModules.vps ./vps/images.nix ];
-      }).config.system.build.images;
-    in
-    {
-      packages.vps-gce-image = images.google-compute;
-      packages.vps-ec2-image = images.amazon;
-    };
+  perSystem = { system, ... }: {
+    packages.vps-ec2-image = (inputs.nixpkgs.lib.nixosSystem {
+      inherit system;
+      modules = [ self.nixosModules.vps ./vps/ec2-image.nix ];
+    }).config.system.build.images.amazon;
+  };
 
   flake.nixosConfigurations =
     let

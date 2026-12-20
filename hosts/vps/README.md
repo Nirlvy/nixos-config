@@ -4,7 +4,7 @@
 
 ## 通用 KVM 首次安装
 
-**KVM 默认在本地终端 `tty1` 和首个串口 `ttyS0` 自动登录 `vps`。** 能打开这两个控制台的人可以直接执行免密 `sudo`。如果面板由多人共用，安装或升级前在 `local.nix` 设置 `vps.consoleAutologin = false;`。修改后重启生效，关闭自动登录不会主动结束已有会话。公网 SSH 仍要求公钥，禁止 root 登录。GCE 和 EC2 不使用此设置。
+**KVM 默认在本地终端 `tty1` 和首个串口 `ttyS0` 自动登录 `vps`。** 能打开这两个控制台的人可以直接执行免密 `sudo`。如果面板由多人共用，安装或升级前在 `local.nix` 设置 `vps.consoleAutologin = false;`。修改后重启生效，关闭自动登录不会主动结束已有会话。公网 SSH 仍要求公钥，禁止 root 登录。EC2 沿用平台登录方式。
 
 适用于有 root SSH、可用 kexec、至少 1.5 GiB 内存的 x86_64 Linux 单系统盘 VPS。模板在独立目录生成 `.#vps`，组合通用服务和 `vps-kvm`，不会把主机公钥和地址写入上游仓库。GPT 同时预留 BIOS 引导区和 512 MiB ESP，GRUB 支持 BIOS 和 UEFI 可移动路径，根分区为 ext4。已装好 NixOS 的机器直接看升级步骤。
 
@@ -84,11 +84,10 @@ sudo vps-sub
 
 新装时在挂载好的目标系统上执行 `nixos-generate-config --root /mnt`，在 `/mnt/etc/nixos` 准备上述文件，确认引导和公钥后执行 `nixos-install --root /mnt --flake /mnt/etc/nixos#vps`。已安装 NixOS 的机器直接重建。保留原系统的 `system.stateVersion`。
 
-手动运行 Actions 的 **Build VPS image**，选择平台。两个 x86_64 镜像均预置 `flake.nix` 与空的 `local.nix`，首次重建时生成本机锁文件。平台模块仅用于对应磁盘布局，替代示例中的 `./hardware-configuration.nix`。
+手动运行 Actions 的 **Build EC2 image** 可构建 x86_64 EC2 镜像。镜像预置 `flake.nix` 和空的 `local.nix`，首次重建时生成本机锁文件。EC2 镜像用 `vps-config.nixosModules.vps-ec2` 替代上例中的 `./hardware-configuration.nix`。
 
 | 平台 | 构建与部署 | 登录与恢复 |
 | --- | --- | --- |
-| GCE（默认） | `nix build .#vps-gce-image`，上传 `vps-gce.raw.tar.gz` 到 Cloud Storage，创建自定义镜像 | `vps-gce` 保留 Guest Agent、OS Login 和 IAP 例外。先启用 OS Login 并分配登录及 sudo 权限。IAP 放行来源 35.235.240.0/20 的 TCP 22，可用 `gcloud compute ssh INSTANCE --zone=ZONE --tunnel-through-iap`。OS Login 二次验证需另配认证方式。 |
 | EC2 | 可直接用官方 NixOS AMI。自建用 `nix build .#vps-ec2-image`，Actions 产物 `vps-ec2.vhd.gz` 解压后按 [AWS 磁盘导入流程](https://docs.aws.amazon.com/vm-import/latest/userguide/vmimport-import-snapshot.html) 导入 EBS 快照，再按磁盘引导模式注册 x86_64 HVM AMI。构建不会自动注册 AMI。 | `vps-ec2` 复用 NixOS Amazon 模块获取的实例公钥，仅为 `vps` 追加该来源。选好密钥对并允许 IMDSv2。只用原生 Amazon 模块时须事先为 `vps` 配置公钥。 |
 | Lightsail | 新建使用 [蓝图](https://docs.aws.amazon.com/lightsail/2016-11-28/api-reference/API_CreateInstances.html) 或 [Lightsail 自己的快照](https://docs.aws.amazon.com/lightsail/latest/userguide/lightsail-how-to-create-instance-from-snapshot.html)。没有把 EC2 AMI 或 VHD 反向导入 Lightsail 的入口。 | 已有可启动的 NixOS 可用通用模块。原地转换属于自维护安装，先备份快照并验证恢复手段。需要直接用 NixOS 镜像时优先 EC2。 |
 
@@ -108,7 +107,7 @@ sudo vps-sub
 }
 ```
 
-首次通过平台登录后，把自己的公钥填入 `local.nix`，按上文重建，保留原会话并从另一终端验证。公网直连用 `ssh vps@公网IP`，指定私钥用 `ssh -i ~/.ssh/id_ed25519 vps@公网IP`。仅配置 GCE OS Login 时，用 Google 分配的用户名和对应私钥。
+首次通过平台登录后，把自己的公钥填入 `local.nix`，按上文重建，保留原会话并从另一终端验证。公网直连用 `ssh vps@公网IP`，指定私钥用 `ssh -i ~/.ssh/id_ed25519 vps@公网IP`。
 
 NixOS 负责主机防火墙及按来源限制新建 TCP 连接。云安全组、VPC 防火墙或 Lightsail 防火墙需另行放行，二者都允许才可从外网连接。
 
