@@ -6,7 +6,8 @@ on:
     paths:
       - 'hosts/vps/**'
       - 'hosts/default.nix'
-      - 'modules/base/network/proxy/vps-*.nix'
+      - 'modules/base/network/proxy/vps/**'
+      - 'modules/base/network/vps-service.nix'
       - 'ci/test-vps-kvm.sh'
       - '.github/workflows/vps-kvm.yml'
 
