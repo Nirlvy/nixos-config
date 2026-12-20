@@ -3,7 +3,7 @@
   imports = [
     # ./waybar
     # ./swaync
-    ./noctalia.nix
+    ./noctalia
 
     # ./fuzzel.nix
     ./packages.nix

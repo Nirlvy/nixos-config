@@ -7,8 +7,10 @@ on:
       - 'hosts/vps/**'
       - 'hosts/default.nix'
       - 'modules/base/network/proxy/vps/**'
+      - 'modules/base/network/easytier/discovery.nix'
+      - 'modules/base/network/easytier/network.nix'
       - 'modules/base/network/vps-service.nix'
-      - 'ci/test-vps-kvm.sh'
+      - 'ci/vps/test-kvm.sh'
       - '.github/workflows/vps-kvm.yml'
 
 permissions:
@@ -29,7 +31,7 @@ jobs:
       - uses: cachix/install-nix-action@v32
       - name: Partition and boot a disposable VM
         run: |
-          shellcheck hosts/vps/template/install.sh ci/test-vps-kvm.sh
+          shellcheck hosts/vps/template/install.sh ci/vps/test-kvm.sh
           test -c /dev/kvm
           sudo chmod a+rw /dev/kvm
-          bash ci/test-vps-kvm.sh ${{ matrix.efi }}
+          bash ci/vps/test-kvm.sh ${{ matrix.efi }}

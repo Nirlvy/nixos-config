@@ -6,7 +6,7 @@
 
     ./hardware.nix
     ./ssh.nix
-    ./easytier.nix
+    ./easytier
   ];
 
   environment.systemPackages = with pkgs; [

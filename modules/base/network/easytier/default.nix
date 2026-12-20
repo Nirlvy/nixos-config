@@ -1,5 +1,5 @@
 let
-  mesh = import ./easytier-network.nix;
+  mesh = import ./network.nix;
 in
 {
   services.easytier = {
