@@ -1,6 +1,7 @@
 { lib, pkgs, ... }:
 {
   imports = [
+    ./access.nix
     ./maintenance
     ../../modules/base/memory.nix
     ../../modules/base/network/proxy/vps
@@ -11,40 +12,10 @@
     import ../../modules/base/network/vps-service.nix lib "vps-easytier-discovery";
 
   networking = {
-    hostName = "vps";
+    # Take precedence over cloud images' mkDefault, allow a normal local override.
+    hostName = lib.mkOverride 900 "vps";
     nftables.enable = true;
     firewall.enable = true;
-  };
-
-  users.users.vps = {
-    isNormalUser = true;
-    extraGroups = [ "wheel" ];
-  };
-  security.sudo.extraRules = [{
-    users = [ "vps" ];
-    commands = [{ command = "ALL"; options = [ "NOPASSWD" ]; }];
-  }];
-
-  services.openssh = {
-    enable = true;
-    openFirewall = true;
-    settings = {
-      AuthenticationMethods = "publickey";
-      PasswordAuthentication = false;
-      KbdInteractiveAuthentication = false;
-      # Override platform defaults while allowing a local mkForce.
-      PermitRootLogin = lib.mkOverride 90 "no";
-    };
-  };
-
-  services.fail2ban = {
-    enable = true;
-    jails.sshd.settings = {
-      enabled = true;
-      findtime = "10m";
-      maxretry = 5;
-      bantime = "1h";
-    };
   };
 
   time.timeZone = "Etc/UTC";
