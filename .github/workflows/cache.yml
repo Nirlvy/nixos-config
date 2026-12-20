@@ -42,6 +42,9 @@ jobs:
 
       - name: Evaluate generic VPS
         run: |
+          ssh-keygen -q -t ed25519 -N "" -f "$RUNNER_TEMP/vps-ci"
+          VPS_TEST_KEY=$(cat "$RUNNER_TEMP/vps-ci.pub")
+          export VPS_TEST_KEY
           nix eval --no-write-lock-file --raw --impure --expr '
             let flake = builtins.getFlake (toString ./.); in
             (flake.inputs.nixpkgs.lib.nixosSystem {
@@ -49,6 +52,7 @@ jobs:
               modules = [
                 flake.nixosModules.vps
                 {
+                  vps.authorizedKeys = [ (builtins.getEnv "VPS_TEST_KEY") ];
                   fileSystems."/" = { device = "/dev/vda1"; fsType = "ext4"; };
                   boot.loader.grub.device = "/dev/vda";
                 }

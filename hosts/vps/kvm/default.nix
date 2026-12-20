@@ -1,7 +1,6 @@
 { config, lib, modulesPath, ... }:
 let
   net = config.networking;
-  keys = config.users.users.vps.openssh.authorizedKeys.keys;
 in
 {
   imports = [
@@ -14,11 +13,6 @@ in
   # imply that DHCP will be available on the installed system.
   networking.useDHCP = lib.mkDefault false;
   assertions = [
-    {
-      assertion = keys != [ ] && config.services.openssh.enable
-        && config.users.users.vps.isNormalUser;
-      message = "KVM needs an SSH public key for vps in local.nix before installation.";
-    }
     {
       assertion = net.useDHCP || lib.any (i: i.useDHCP == true) (lib.attrValues net.interfaces)
         || (net.defaultGateway != null && net.nameservers != [ ]

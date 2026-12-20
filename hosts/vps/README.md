@@ -6,29 +6,113 @@
 
 ## 通用 KVM 首次安装
 
-**KVM 默认在本地终端 `tty1` 和首个串口 `ttyS0` 自动登录 `vps`。** 能打开这两个控制台的人可以直接执行免密 `sudo`。如果面板由多人共用，安装或升级前在 `local.nix` 设置 `vps.consoleAutologin = false;`。修改后重启生效，关闭自动登录不会主动结束已有会话。公网 SSH 仍要求公钥，禁止 root 登录。
+适用于能用 root SSH 登录、允许 kexec、内存至少 1.5 GiB 的 x86_64 Linux 单系统盘 VPS。管理机可用 Linux 或 WSL，需要能构建 `x86_64-linux`，并已安装 Nix（启用 `nix-command` 和 `flakes`）、Bash、OpenSSH 和 jq。
 
-适用于有 root SSH、可用 kexec、至少 1.5 GiB 内存的 x86_64 Linux 单系统盘 VPS。模板在独立目录生成 `.#vps`，组合通用服务和 `vps-kvm`，不会把主机公钥和地址写入上游仓库。GPT 同时预留 BIOS 引导区和 512 MiB ESP，GRUB 支持 BIOS 和 UEFI 可移动路径，根分区为 ext4。已装好 NixOS 的机器直接看升级步骤。
+**安装会清空整块系统盘。** 先备份数据，确认能使用供应商控制台或重装入口。已有 NixOS 的机器请看[防失联更新](#已有-vps-的防失联更新)。KVM 模板支持 BIOS 和 UEFI，自动创建 GPT、BIOS 引导区、512 MiB ESP 和 ext4 根分区，无需手写 `hardware-configuration.nix`。
 
-**首次安装会清空整块系统盘，更新回滚无法恢复原系统。** 先备份并确认有控制台或重装入口。在能构建 x86_64-linux 的管理机上准备 Nix（启用 flakes）、Bash、OpenSSH 和 jq，先用原系统 SSH 登录并核验主机指纹。
+### 1. 准备密钥并核对原系统
+
+先按[端口表](#登录与端口)配置云防火墙，至少允许管理机访问 TCP 22。在管理机的 Bash 中设置目标地址和私钥路径。将示例地址换成实际地址，已有密钥可以直接使用。
+
+```bash
+host=192.0.2.10
+key="$HOME/.ssh/id_ed25519"
+```
+
+需要新密钥时先把 `key` 设为未占用的路径，运行 `ssh-keygen -t ed25519 -f "$key"`。通过供应商面板授权公钥，或在原系统允许密码登录时运行 `ssh-copy-id -i "$key.pub" "root@$host"`。首次 SSH 连接时从供应商控制台核对主机指纹。
+
+输出公钥并检查原系统，记录根分区所在整盘、接口、地址、前缀、网关及供应商提供的 DNS。确认架构为 `x86_64`、kexec 开关输出 `0`。
+
+```bash
+ssh-keygen -y -f "$key"
+ssh -i "$key" "root@$host" 'uname -m; lsblk -o NAME,SIZE,TYPE,MOUNTPOINTS; ip -br a; ip -4 route; cat /proc/sys/kernel/kexec_load_disabled'
+```
+
+### 2. 生成独立部署目录
 
 ```bash
 mkdir my-vps && cd my-vps
-nix flake init -t github:Nirlvy/nixos-config/main#vps
-# 先编辑 local.nix，再运行下面的命令
-bash install.sh root@HOST ~/.ssh/id_ed25519
+nix flake init --refresh -t github:Nirlvy/nixos-config/main#vps
 ```
 
-- 初始化会生成 `flake.nix`、`local.nix` 和 `install.sh`。安装脚本会运行 `nix flake lock` 生成 `flake.lock`，也可以事先手动生成。磁盘布局、引导及 QEMU 驱动由 `vps-kvm` 提供，无需另建 `hardware-configuration.nix`。
-- 在 `local.nix` 指定整盘设备（优先稳定的 by-id）、与本机私钥配对的公钥及备用公钥。私钥留在部署目录之外。脚本只复制 `flake.nix`、`flake.lock` 和 `local.nix` 到目标机的 `/etc/nixos`。
-- Windows 和 WSL 可各自生成一对密钥，将两把公钥分别加入 `users.users.vps.openssh.authorizedKeys.keys`。在 Windows 的 `%USERPROFILE%\.ssh\config` 中设置主机别名和对应私钥。主机地址、个人密钥和部署目录保留在本机。
-- 确认供应商确实提供 DHCP 后才能启用它。静态网络需填写 NixOS 下的接口名、地址、前缀、网关和 DNS。若使用 /32 或网关在子网外，另按供应商要求配置路由。原系统能联网不保证安装环境和新系统能联网。
-- 脚本检查密钥、架构、内存、kexec 开关、根盘归属和当前 IPv4 默认路由。核对显示的地址、路由与配置后，输入完整主机名和磁盘路径才会启动本机构建及 [nixos-anywhere](https://nix-community.github.io/nixos-anywhere/) 安装。重启后从控制台核对新 SSH 主机指纹，再以 `vps` 登录。
-- 可先在支持 KVM 的管理机执行 `nix build .#nixosConfigurations.vps.config.system.build.installTest`。仓库的 **VPS KVM installation** 工作流用临时公钥分别测试 BIOS 和 UEFI，不访问真实 VPS。
+生成的 `flake.nix` 组合通用模块和 KVM 模块，`install.sh` 负责安装。每台机器单独保留一个目录，只需编辑 [`local.nix`](./template/local.nix)。私钥放在目录之外。
+
+| 配置 | 首次安装怎么填 |
+| --- | --- |
+| `disko.devices.disk.main.device` | 必填。指定整盘，优先用稳定的 `/dev/disk/by-id/…` 路径。不要填写分区名。 |
+| `networking.useDHCP` 或静态网络 | 二选一。供应商确认支持 DHCP 时才设为 `true`。 |
+| `vps.authorizedKeys` | 必填。把上面 `ssh-keygen -y` 输出的整行公钥放入列表。Windows、WSL 和备用密钥各占一个字符串。 |
+| `vps.username` | 可选，默认 `nirlvy`。以小写字母或下划线开头，后续可含小写字母、数字、下划线和连字符，最长 32 个字符。避开已有系统账号。 |
+| `networking.hostName` | 可选，默认 `vps`。设置系统主机名，部署入口始终为 `#vps`。公网地址由 `vps.publicHost` 或自动发现决定。 |
+| `vps.consoleAutologin` | KVM 默认开启。`tty1` 和 `ttyS0` 自动登录上述管理员，能打开控制台的人可免密执行 `sudo`。共享面板请设为 `false`。 |
+
+假设系统盘为 `/dev/vda` 且供应商支持 DHCP，下面的配置会创建用户 `nirlvy`，将主机命名为 `edge-01`。将公钥占位符替换为完整内容，删除用不到的行。
+
+```nix
+{
+  disko.devices.disk.main.device = "/dev/vda";
+  networking.useDHCP = true;
+  networking.hostName = "edge-01";
+  # vps.username = "opsadmin";
+  vps.authorizedKeys = [
+    "ssh-ed25519 ... wsl"
+    "ssh-ed25519 ... windows"
+  ];
+}
+```
+
+使用静态 IPv4 时，删掉 `networking.useDHCP = true;`，在同一组花括号中加入以下配置。把 `ens3` 换成 NixOS 下的实际网卡名，并替换所有示例地址。使用 /32 或子网外网关时按供应商要求补充路由。需要 IPv6 时参考模板中的 IPv6 地址和网关示例。
+
+```nix
+networking.interfaces.ens3.ipv4.addresses = [{ address = "192.0.2.10"; prefixLength = 24; }];
+networking.defaultGateway = { address = "192.0.2.1"; interface = "ens3"; };
+networking.nameservers = [ "1.1.1.1" "9.9.9.9" ];
+```
+
+### 3. 构建并安装
+
+在同一个管理机终端、部署目录中运行。先锁定依赖并构建，前两条命令不会改动目标机。
+
+```bash
+nix flake lock
+nix build --no-link .#nixosConfigurations.vps.config.system.build.toplevel
+bash install.sh "root@$host" "$key"
+```
+
+脚本先核对私钥与 `vps.authorizedKeys`，再检查远端架构、内存、kexec、根盘和 IPv4 默认路由。对照输出核实新用户名、主机名、磁盘及网络。**只有全部相符才按提示输入 `root@目标地址 整盘路径`**。随后 [nixos-anywhere](https://nix-community.github.io/nixos-anywhere/) 会接管安装，SSH 会断开。脚本只将 `flake.nix`、`flake.lock` 和 `local.nix` 部署到 `/etc/nixos`。保留本机部署目录和锁文件。
+
+支持 KVM 的管理机还可在安装前运行 `nix build --no-link .#nixosConfigurations.vps.config.system.build.installTest`。仓库的 **VPS KVM installation** 工作流分别用 BIOS 验证默认账号、UEFI 验证自定义账号和主机名。
+
+### 4. 验证新系统
+
+重启后通过控制台执行 `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` 核对新指纹。确认主机确已重装后，在管理机用 `ssh-keygen -R "$host"` 移除旧记录，首次连接时比对新指纹。自定义过 `vps.username` 时，将下面的 `nirlvy` 换成实际用户名。
+
+```bash
+ssh -i "$key" "nirlvy@$host"
+```
+
+登录后在服务器上运行以下命令。
+
+```bash
+whoami
+hostname
+sudo -n id -u
+ip -4 route
+sudo systemctl status sshd sing-box vps-subscription
+sudo vps-sub
+```
+
+上例应分别显示 `nirlvy`、`edge-01` 和 `0`。订阅需等待证书签发，详见[订阅与证书](#订阅与证书)。Windows 原生 SSH 和 WSL 如使用别名，分别在各自的 SSH 配置中设置 `HostName` 为公网地址、`User` 为登录账号、`IdentityFile` 为对应私钥路径。
 
 ## 已有 VPS 的防失联更新
 
-当前系统已有 `vps-deploy` 时，先备份本机配置和锁文件，再执行：
+**旧版首次升级先迁移登录配置。** 备份 `/etc/nixos`（含 `flake.lock`）并保留现有 SSH 会话。在更新锁文件前，编辑 `/etc/nixos/local.nix` 及本机对应副本。
+
+- 保留原账号时显式写入 `vps.username = "vps";`。把原 `users.users.vps.openssh.authorizedKeys.keys` 的公钥列表移到 `vps.authorizedKeys`，删除旧声明。曾使用 `/etc/vps/authorized_keys/vps` 的机器也要迁入公钥。未配置新列表会阻止系统构建。
+- 采用新默认账号时，先确认新账号的密钥和免密 sudo 可用，再处理旧账号。改变用户名不会自动迁移家目录、文件所有权或 SSH 别名，也不保证旧账号被删除。需要保留旧账号数据时建议先按上一步保留原名，单独安排迁移。
+- KVM 控制台默认自动登录当前配置的管理员。修改自动登录设置后重启验证，已打开的会话不会主动结束。旧版 `install.sh` 仅供当时的首次安装，升级无需再次运行。
+
+当前系统已有 `vps-deploy` 时，在服务器执行以下命令。确认前从另一终端用目标账号和私钥重新连接，检查 `whoami`、`hostname` 和 `sudo -n id -u`。
 
 ```bash
 sudo nix flake update vps-config --flake /etc/nixos
@@ -37,7 +121,7 @@ sudo vps-deploy test
 sudo vps-deploy confirm
 ```
 
-构建成功后才启动 5 分钟回滚计时并试用新系统。试用期间不修改启动项。激活失败或 SSH 服务异常时立即尝试恢复，失联未确认时由 systemd 定时恢复，也可主动执行 `sudo vps-deploy rollback`。确认只保存试用过的系统。测试期间不要并行运行其他重建命令。回滚只切换系统，不还原本地文件、锁文件或业务数据。旧系统没有这个命令时按下一节首次升级。
+构建成功后才启动 5 分钟回滚计时并试用新系统。试用期间不修改启动项。激活失败或 SSH 服务异常时立即尝试恢复，失联未确认时由 systemd 定时恢复，也可主动执行 `sudo vps-deploy rollback`。确认只保存试用过的系统。测试期间不要并行运行其他重建命令。回滚只切换系统，不还原本地文件、锁文件或业务数据。旧系统没有这个命令时按[从旧版迁移与手动回滚](#从旧版迁移与手动回滚)操作。
 
 ## 带宽和磁盘维护
 
@@ -47,7 +131,7 @@ sudo vps-deploy confirm
 
 ## 从旧版迁移与手动回滚
 
-1. 先保留 SSH 恢复会话和旧系统代。安全备份 `/etc/nixos`（含锁文件）、`/etc/vps`、`/var/lib/vps-credentials` 和 Caddy 的 `/var/lib/private/vps-subscription`。旧凭据目录必须完整保留，重装系统时在首次启动前还原。已运行过的磁盘含私钥，勿做公开镜像。
+1. 按[登录配置迁移步骤](#已有-vps-的防失联更新)保留或调整管理员账号并迁入公钥。保留 SSH 恢复会话和旧系统代。安全备份 `/etc/nixos`（含锁文件）、`/etc/vps`、`/var/lib/vps-credentials` 和 Caddy 的 `/var/lib/private/vps-subscription`。旧凭据目录必须完整保留，重装系统时在首次启动前还原。已运行过的磁盘含私钥，勿做公开镜像。
 2. 云防火墙先增开 **TCP 443 和 UDP 443**，暂留旧的 TCP 18443。确保没有其他服务占用 443。需要保留原订阅 URL 时保留原来的 `/etc/vps/public-ip` 和令牌，确认下文的证书与登录设置。
 3. 确认上游版本。模板中的 `inputs.vps-config.url` 默认跟踪 main。测试分支时同时修改模板来源和本机 `inputs.vps-config.url`，合并后改回 main 并更新锁。
 
@@ -84,14 +168,14 @@ sudo vps-sub
 }
 ```
 
-新装时在挂载好的目标系统上执行 `nixos-generate-config --root /mnt`，在 `/mnt/etc/nixos` 准备上述文件，确认引导和公钥后执行 `nixos-install --root /mnt --flake /mnt/etc/nixos#vps`。已安装 NixOS 的机器直接重建。保留原系统的 `system.stateVersion`。
+新装时在挂载好的目标系统上执行 `nixos-generate-config --root /mnt`，在 `/mnt/etc/nixos` 准备上述文件并按[登录与端口](#登录与端口)配置 `local.nix`。确认引导和公钥后执行 `nixos-install --root /mnt --flake /mnt/etc/nixos#vps`。已安装 NixOS 的机器直接重建。保留原系统的 `system.stateVersion`。
 
 ### 使用 NixOS 官方 AMI 部署到 EC2
 
 1. 从 [NixOS 官方 AMI 列表](https://nixos.github.io/amis/) 按区域选择 `x86_64` 镜像，核对发布者和镜像 ID。创建实例时选择 SSH 密钥对，允许访问 IMDSv2，在安全组中向管理地址放行 TCP 22，其他端口按下表开放。
 2. 从实例系统日志核对 SSH 主机指纹，按[官方首次登录说明](https://wiki.nixos.org/wiki/Install_NixOS_on_Amazon_EC2/en)用 `ssh -i ~/.ssh/KEY root@HOST` 登录。备份 `/etc/nixos`，保留这个会话。**AMI 已安装 NixOS，不要运行会清盘的 KVM 安装脚本。**
 3. 在 `/etc/nixos/flake.nix` 使用上面的示例，将 `./hardware-configuration.nix` 换成 AMI 自带的 `./configuration.nix`。确认该文件导入 NixOS 的 `virtualisation/amazon-image.nix`，保留原有引导、文件系统和 `system.stateVersion` 设置。无需引入 `vps-kvm`。
-4. 在管理机执行 `ssh-keygen -y -f ~/.ssh/KEY` 获取公钥。参照下节创建 `/etc/nixos/local.nix`，将输出的整行公钥作为字符串填入 `users.users.vps.openssh.authorizedKeys.keys`。**先填好公钥再试运行**，因为首次应用后将禁止 root 远程登录，实例密钥不会自动授权给 `vps`。
+4. 在管理机执行 `ssh-keygen -y -f ~/.ssh/KEY` 获取公钥。参照下节创建 `/etc/nixos/local.nix`，将输出的整行公钥作为字符串填入 `vps.authorizedKeys`。**先填好公钥再试运行**，因为首次应用后将禁止 root 远程登录，实例密钥不会自动授权给新管理员。
 
 在原 root 会话中试运行，先不修改启动项。
 
@@ -102,15 +186,17 @@ nix --extra-experimental-features 'nix-command flakes' flake lock
 nixos-rebuild test --flake /etc/nixos#vps
 ```
 
-另开终端执行 `ssh -i ~/.ssh/KEY vps@HOST`，确认 `sudo -n id -u` 输出 `0`，核对路由和服务后执行 `sudo nixos-rebuild switch --flake /etc/nixos#vps`。若新会话无法登录，在原会话执行 `"$previous/bin/switch-to-configuration" test` 恢复旧系统。后续按上文的防失联更新流程操作。
+另开终端执行 `ssh -i ~/.ssh/KEY nirlvy@HOST`（自定义账号时替换 `nirlvy`），确认 `sudo -n id -u` 输出 `0`，核对路由和服务后执行 `sudo nixos-rebuild switch --flake /etc/nixos#vps`。若新会话无法登录，在原会话执行 `"$previous/bin/switch-to-configuration" test` 恢复旧系统。后续按上文的防失联更新流程操作。
 
 ## 登录与端口
 
-在本机 `local.nix` 设置下列项目，替换为真实公钥。旧机器如使用 `/etc/vps/authorized_keys/vps`，先把公钥迁入这里或 `~/.ssh/authorized_keys`。SSH 只允许公钥，禁用 root 登录，保留 Fail2ban。用户 `vps` 有免密 sudo 权限。
+在 `local.nix` 设置[管理员账号与公钥](./access.nix)。任一公钥都能以该账号登录并免密执行 `sudo`。SSH 只允许公钥登录，禁止 root 登录，保留 Fail2ban。以下示例适用于已有 NixOS 的主机，KVM 首次安装还需配置磁盘及网络。
 
 ```nix
 {
-  users.users.vps.openssh.authorizedKeys.keys = [
+  # vps.username = "nirlvy";
+  # networking.hostName = "vps";
+  vps.authorizedKeys = [
     # 日常公钥、备用公钥
   ];
   # 以下均可选，填入实际值后再取消注释
@@ -120,7 +206,7 @@ nixos-rebuild test --flake /etc/nixos#vps
 }
 ```
 
-公网直连用 `ssh vps@公网IP`，指定私钥用 `ssh -i ~/.ssh/id_ed25519 vps@公网IP`。更换公钥时保留原会话，从另一终端验证新密钥后再移除旧公钥。
+默认账号直连用 `ssh nirlvy@公网IP`，指定私钥用 `ssh -i ~/.ssh/id_ed25519 nirlvy@公网IP`。更换公钥时保留原会话，从另一终端验证新密钥后再移除旧公钥。
 
 NixOS 负责主机防火墙及按来源限制新建 TCP 连接。云安全组或供应商防火墙也需放行对应端口，二者都允许才可从外网连接。
 
@@ -139,7 +225,7 @@ EasyTier 保持独立，无公共入网口令。客户端用自己的网络名�
 
 ## 订阅与证书
 
-部署前阅读 [Let's Encrypt 服务协议](https://letsencrypt.org/repository/)。默认启动会自动发现 IPv4 并由 Caddy 申请短期证书。无域名时也要保证公网 TCP 80 能到达本机。查询用 `sudo vps-sub` 或 `ssh -t vps@公网IP sudo vps-sub`，会先通过回环核验证书和 HTTP 200。链接内含令牌，勿公开。
+部署前阅读 [Let's Encrypt 服务协议](https://letsencrypt.org/repository/)。默认启动会自动发现 IPv4 并由 Caddy 申请短期证书。无域名时也要保证公网 TCP 80 能到达本机。查询用 `sudo vps-sub` 或 `ssh -t nirlvy@公网IP sudo vps-sub`，会先通过回环核验证书和 HTTP 200。链接内含令牌，勿公开。
 
 地址优先级为 `vps.publicHost`、`/etc/vps/public-ip` 中的手动 IPv4、两个 HTTPS 服务一致返回的公网 IPv4。后两种每 15 分钟检查一次，变化时重启订阅、切换 HY2 证书监听，REALITY 保持运行。探测失败时保留运行中的地址。若出站 NAT 与入站 IP 不同，请指定入站地址。手动文件只放地址，可以仅允许 root 读取。改动后运行 `sudo systemctl start vps-address`。固定域名模式自行维护 DNS，不进行 IP 探测。IP 变更后旧链接无法自动找到新 IP，请重新查询并导入。
 

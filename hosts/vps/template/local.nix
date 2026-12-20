@@ -1,5 +1,16 @@
 {
-  # Uncomment and adapt to the target. Never put a private key here.
+  # Optional. Defaults: login nirlvy, host name vps. The flake target stays #vps.
+  # vps.username = "opsadmin";
+  # networking.hostName = "edge-01";
+
+  # Required. Paste at least the public key matching the installer identity.
+  # Never put a private key here.
+  vps.authorizedKeys = [
+    # "ssh-ed25519 ... windows"
+    # "ssh-ed25519 ... wsl"
+  ];
+
+  # Required. Select the whole system disk and one network configuration.
   # disko.devices.disk.main.device = "/dev/vda";
   # Use DHCP only if the provider supports it, or adapt the static example.
   # networking.useDHCP = true;
@@ -14,10 +25,6 @@
   # vps.hysteria2 = false;
   # vps.upstreamFile = "/etc/vps/upstream.json";
 
-  # tty1 and ttyS0 log in as vps with passwordless sudo by default.
+  # tty1 and ttyS0 log in as vps.username with passwordless sudo by default.
   # vps.consoleAutologin = false; # disable on shared provider consoles
-  users.users.vps.openssh.authorizedKeys.keys = [
-    # "ssh-ed25519 ... windows"
-    # "ssh-ed25519 ... wsl"
-  ];
 }

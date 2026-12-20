@@ -19,7 +19,9 @@ cp "$dir/flake.lock" .
 cfg=$(nix eval --json "$dir#nixosConfigurations.vps.config" --apply 'c: {
   disks = builtins.attrNames c.disko.devices.disk;
   disk = c.disko.devices.disk.main.device;
-  keys = c.users.users.vps.openssh.authorizedKeys.keys;
+  username = c.vps.username;
+  hostName = c.networking.hostName;
+  keys = c.vps.authorizedKeys;
   dhcp = c.networking.useDHCP;
   gateway = c.networking.defaultGateway;
   addresses = builtins.mapAttrs (_: i: i.ipv4.addresses) c.networking.interfaces;
@@ -30,7 +32,7 @@ disk=$(jq -r .disk <<<"$cfg")
 [[ $disk =~ ^/dev/[a-zA-Z0-9_./:+-]+$ && $disk != *..* ]] || die "Invalid disk path."
 public=$(ssh-keygen -y -f "$identity" | cut -d ' ' -f 1-2)
 jq -e --arg key "$public" 'any(.keys[]; . == $key or startswith($key + " "))' <<<"$cfg" >/dev/null \
-  || die "SSH identity does not match a vps public key."
+  || die "SSH identity does not match any key in vps.authorizedKeys."
 
 # Only support a normal Linux root on one physical/virtual disk. Fail closed
 # for rescue images, RAID or a selected disk that is not the current root.
@@ -46,7 +48,7 @@ drive=$(lsblk -snrpo NAME,TYPE "$root" | awk '$2 == "disk" {print $1}')
 ip -4 -brief address
 ip -4 route show default | grep '^default '
 REMOTE
-jq '{disk, dhcp, addresses, gateway}' <<<"$cfg"
+jq '{username, hostName, disk, dhcp, addresses, gateway}' <<<"$cfg"
 echo "Compare the network settings above and verify backup and console access."
 read -r -p "This erases the entire disk. Type '$target $disk' to proceed: " answer
 [[ $answer == "$target $disk" ]] || die "Cancelled."
