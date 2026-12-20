@@ -21,27 +21,52 @@ key="$HOME/.ssh/id_ed25519"
 
 需要新密钥时先把 `key` 设为未占用的路径，运行 `ssh-keygen -t ed25519 -f "$key"`。通过供应商面板授权公钥，或在原系统允许密码登录时运行 `ssh-copy-id -i "$key.pub" "root@$host"`。首次 SSH 连接时从供应商控制台核对主机指纹。
 
-输出公钥并检查原系统，记录根分区所在整盘、接口、地址、前缀、网关及供应商提供的 DNS。确认架构为 `x86_64`、kexec 开关输出 `0`。
+用这把密钥登录一次，确认主机指纹已记录，检查根盘和网络。安装脚本会再次严格核对主机指纹。
 
 ```bash
-ssh-keygen -y -f "$key"
-ssh -i "$key" "root@$host" 'uname -m; lsblk -o NAME,SIZE,TYPE,MOUNTPOINTS; ip -br a; ip -4 route; cat /proc/sys/kernel/kexec_load_disabled'
+ssh -o IdentitiesOnly=yes -i "$key" "root@$host" 'lsblk -o NAME,SIZE,TYPE,MOUNTPOINTS; ip -br a; ip -4 route'
 ```
 
-### 2. 生成独立部署目录
+### 2. 自动生成配置并确认安装
+
+每台新机器使用独立目录。原系统已授权指定私钥对应的公钥、磁盘与网络能明确识别时，可直接运行以下命令。
 
 ```bash
 mkdir my-vps && cd my-vps
 nix flake init --refresh -t github:Nirlvy/nixos-config/main#vps
+bash install.sh "root@$host" "$key"
 ```
 
-生成的 `flake.nix` 组合通用模块和 KVM 模块，`install.sh` 负责安装。每台机器单独保留一个目录，只需编辑 [`local.nix`](./template/local.nix)。私钥放在目录之外。
+模板包含 `flake.nix`、[`local.nix`](./template/local.nix)、[`install.sh`](./template/install.sh) 和 [`detect.py`](./template/detect.py)。管理机通过 Nix 获取锁定版本的 Python，原系统只需 Bash、常用 Linux 工具和支持 JSON 的 `ip`。私钥应放在部署目录外。
 
-| 配置 | 首次安装怎么填 |
+脚本通过 SSH 只读检查原系统，在管理机从私钥提取公钥。它只替换 `local.nix` 的三个标记，保留用户名、主机名、备用公钥和其他手写设置。Nix 求值、磁盘和公钥检查通过后，在部署目录保存 `local.nix` 与 `flake.lock`。
+
+| 模板标记 | 自动填写的内容 | 需要核对的事项 |
+| --- | --- | --- |
+| `# @disk@` | 根分区所属的整盘，优先用 `/dev/disk/by-id/`，没有合适的别名时用设备名 | 核对容量和设备名。多盘、RAID、LVM、救援环境等不支持自动安装。 |
+| `# @network@` | 根据默认路由、地址和 ifupdown 配置判断 DHCP 或静态 IPv4。静态配置按 MAC 将网卡命名为 `vpswan0`，写入地址、前缀、网关和 DNS。 | 对照供应商控制台检查网络。多网卡、多地址、/32 静态地址、子网外网关或无法判断模式时需手动配置。 |
+| `# @key@` | 将 `ssh-keygen -y` 提取的公钥写入 `vps.authorizedKeys`，不保留私钥注释 | 核对公钥指纹。可另加 Windows、WSL 或备用公钥，每把公钥都能以管理员身份登录。 |
+
+单个静态 IPv6 地址和同网卡的默认网关会一并写入。动态 IPv6 配合路由器通告时保留自动配置。无法明确识别时脚本会在安装前退出。
+
+**核对目标、磁盘、原网络、新配置、密钥指纹、备份和控制台入口后，再按提示输入 `root@目标地址 整盘路径`。** 输入不匹配会取消安装，已生成的文件保留。确认后脚本核对文件未变，再运行 [nixos-anywhere](https://nix-community.github.io/nixos-anywhere/) 本地构建并安装，SSH 会断开。只有 `flake.nix`、`flake.lock` 和 `local.nix` 会作为部署配置复制到目标机的 `/etc/nixos`。
+
+### 3. 可选的预览和手动配置
+
+想先看配置时，在第 2 步用下面的命令替代安装命令。`--prepare` 会探测并写入本机文件，随后直接退出，不会启动安装器。
+
+```bash
+bash install.sh --prepare "root@$host" "$key"
+cat local.nix
+nix build --no-link .#nixosConfigurations.vps.config.system.build.toplevel
+```
+
+确认配置后运行 `bash install.sh "root@$host" "$key"`。重复执行会重新检查原系统、磁盘和密钥，不会重复追加公钥。自动生成的网络与当前探测结果不一致时，先核查变化原因。换机器请新建部署目录。
+
+需要手动配置某一项时，只替换对应的标记，其他项仍会自动填写。手动接管已生成的网络时，删除以 `# Detected network` 开头的注释并核实下方设置。若静态地址使用 /32 或子网外网关，按供应商要求配置额外路由。手填磁盘必须指向当前系统整盘，手填公钥列表也必须包含安装密钥。
+
+| 配置 | 默认值和用途 |
 | --- | --- |
-| `disko.devices.disk.main.device` | 必填。指定整盘，优先用稳定的 `/dev/disk/by-id/…` 路径。不要填写分区名。 |
-| `networking.useDHCP` 或静态网络 | 二选一。供应商确认支持 DHCP 时才设为 `true`。 |
-| `vps.authorizedKeys` | 必填。把上面 `ssh-keygen -y` 输出的整行公钥放入列表。Windows、WSL 和备用密钥各占一个字符串。 |
 | `vps.username` | 可选，默认 `nirlvy`。以小写字母或下划线开头，后续可含小写字母、数字、下划线和连字符，最长 32 个字符。避开已有系统账号。 |
 | `networking.hostName` | 可选，默认 `vps`。设置系统主机名，部署入口始终为 `#vps`。公网地址由 `vps.publicHost` 或自动发现决定。 |
 | `vps.consoleAutologin` | KVM 默认开启。`tty1` 和 `ttyS0` 自动登录上述管理员，能打开控制台的人可免密执行 `sudo`。共享面板请设为 `false`。 |
@@ -69,18 +94,6 @@ networking.defaultGateway = { address = "192.0.2.1"; interface = "ens3"; };
 networking.nameservers = [ "1.1.1.1" "9.9.9.9" ];
 ```
 
-### 3. 构建并安装
-
-在同一个管理机终端、部署目录中运行。先锁定依赖并构建，前两条命令不会改动目标机。
-
-```bash
-nix flake lock
-nix build --no-link .#nixosConfigurations.vps.config.system.build.toplevel
-bash install.sh "root@$host" "$key"
-```
-
-脚本先核对私钥与 `vps.authorizedKeys`，再检查远端架构、内存、kexec、根盘和 IPv4 默认路由。对照输出核实新用户名、主机名、磁盘及网络。**只有全部相符才按提示输入 `root@目标地址 整盘路径`**。随后 [nixos-anywhere](https://nix-community.github.io/nixos-anywhere/) 会接管安装，SSH 会断开。脚本只将 `flake.nix`、`flake.lock` 和 `local.nix` 部署到 `/etc/nixos`。保留本机部署目录和锁文件。
-
 支持 KVM 的管理机还可在安装前运行 `nix build --no-link .#nixosConfigurations.vps.config.system.build.installTest`。仓库的 **VPS KVM installation** 工作流分别用 BIOS 验证默认账号、UEFI 验证自定义账号和主机名。
 
 ### 4. 验证新系统
@@ -102,7 +115,7 @@ sudo systemctl status sshd sing-box vps-subscription
 sudo vps-sub
 ```
 
-上例应分别显示 `nirlvy`、`edge-01` 和 `0`。订阅需等待证书签发，详见[订阅与证书](#订阅与证书)。Windows 原生 SSH 和 WSL 如使用别名，分别在各自的 SSH 配置中设置 `HostName` 为公网地址、`User` 为登录账号、`IdentityFile` 为对应私钥路径。
+默认情况下，前三条命令应分别显示 `nirlvy`、`vps` 和 `0`。上面的手动配置示例会将主机名改为 `edge-01`。订阅需等待证书签发，详见[订阅与证书](#订阅与证书)。Windows 原生 SSH 和 WSL 如使用别名，分别在各自的 SSH 配置中设置 `HostName` 为公网地址、`User` 为登录账号、`IdentityFile` 为对应私钥路径。
 
 ## 已有 VPS 的防失联更新
 

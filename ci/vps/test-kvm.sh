@@ -7,7 +7,7 @@ ssh-keygen -q -t ed25519 -N "" -f "$work/id"
 mkdir "$work/host"
 cd "$work/host"
 nix flake init -t "$repo#vps"
-for file in flake.nix local.nix install.sh; do test -s "$file"; done
+for file in flake.nix local.nix install.sh detect.py; do test -s "$file"; done
 bash -n install.sh
 sed -i "s|github:Nirlvy/nixos-config/main|path:$repo|" flake.nix
 nix flake lock
@@ -24,10 +24,50 @@ if [[ $efi == true ]]; then
          -e 's/# networking.hostName =/networking.hostName =/' local.nix
 fi
 
-# Fill in the generated template using an ephemeral VM key.
-sed -e 's|# disko.devices.disk.main.device|disko.devices.disk.main.device|' \
-    -e 's|# networking.useDHCP|networking.useDHCP|' \
-    -e "s|# \"ssh-ed25519 ... wsl\"|\"$(cat "$work/id.pub")\"|" local.nix > machine.nix
+# Use the actual installer and ephemeral key, replacing only the SSH transport.
+# Exercise static dual stack separately so the VM can use its own NIC and DHCP.
+mkdir "$work/bin"
+cat > "$work/bin/ssh" <<'SSH'
+#!/usr/bin/env bash
+set -euo pipefail
+cat >/dev/null
+printf '%s\0' /dev/vda 32212254720 ""
+printf '%s\0' '[{"ifname":"eth0","address":"52:54:00:12:34:56","link_type":"ether","addr_info":[
+  {"scope":"global","family":"inet","local":"192.0.2.10","prefixlen":24}'"$V6"']}]'
+printf '%s\0' '[{"dev":"eth0","gateway":"192.0.2.1","protocol":"'"$MODE"'"}]' "$ROUTES6" "127.0.0.53 192.0.2.53"
+SSH
+chmod +x "$work/bin/ssh"
+prepare() {
+  PATH="$work/bin:$PATH" bash install.sh --prepare root@192.0.2.10 "$work/id" </dev/null
+}
+cp local.nix template
+export V6="" ROUTES6="[]" MODE="unknown"
+if prepare; then echo "Accepted ambiguous network" >&2; exit 1; fi
+cmp template local.nix
+if [[ $efi == true ]]; then
+  MODE=static
+  V6=',{"scope":"global","family":"inet6","local":"2001:db8::10","prefixlen":64}'
+  ROUTES6='[{"dev":"eth0","gateway":"fe80::1"}]'
+  prepare
+  grep -F 'matchConfig.MACAddress = "52:54:00:12:34:56"' local.nix
+  grep -F 'networking.defaultGateway6 = { address = "fe80::1"' local.nix
+  grep -F 'networking.nameservers = [ "192.0.2.53" ];' local.nix
+  cp template local.nix
+fi
+MODE=dhcp V6="" ROUTES6="[]"
+prepare
+grep -F 'networking.useDHCP = true;' local.nix
+grep -F "$(cut -d ' ' -f 1-2 "$work/id.pub")" local.nix
+if [[ $efi == false ]]; then
+  cp local.nix prepared
+  if PATH="$work/bin:$PATH" bash install.sh root@192.0.2.10 "$work/id" <<<"yes" >cancel.log 2>&1; then
+    echo "Expected an explicit disk confirmation" >&2
+    exit 1
+  fi
+  grep -Fx 'Cancelled.' cancel.log
+  cmp prepared local.nix
+fi
+mv local.nix machine.nix
 cat > local.nix <<NIX
 {
   imports = [ ./machine.nix ];
