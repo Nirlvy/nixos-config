@@ -113,6 +113,10 @@ nix eval --json .#nixosConfigurations.vps --apply '
     admin = builtins.getAttr config.vps.username config.users.users;
     off = (system.extendModules { modules = [ { vps.consoleAutologin = false; } ]; }).config;
     ssh = config.services.openssh.settings;
+    dns = (system.extendModules { modules = [ { vps.dnsServer = "172.16.36.100"; } ]; }).config;
+    service = dns.systemd.services.sing-box.serviceConfig;
+    hy2 = dns.systemd.services."vps-hysteria2@".serviceConfig;
+    settings = dns.services.sing-box.settings;
   in
   assert config.vps.username == "'"$username"'" && config.networking.hostName == "'"$hostname"'";
   assert admin.isNormalUser && admin.openssh.authorizedKeys.keys == config.vps.authorizedKeys;
@@ -124,6 +128,13 @@ nix eval --json .#nixosConfigurations.vps --apply '
   assert !(off.systemd.services ? "getty@tty1") && !(off.systemd.services ? "serial-getty@ttyS0");
   assert ssh.AuthenticationMethods == "publickey" && ssh.PermitRootLogin == "no";
   assert !ssh.PasswordAuthentication && !ssh.KbdInteractiveAuthentication;
+  assert config.services.sing-box.settings.dns.servers == [{ type = "https"; tag = "doh"; server = "1.1.1.1"; }];
+  assert config.systemd.services.sing-box.serviceConfig.IPAddressAllow == [];
+  assert settings.dns.servers == [{ type = "udp"; tag = "provider-dns"; server = "172.16.36.100"; server_port = 53; }];
+  assert settings.route.default_domain_resolver == "provider-dns";
+  assert service.IPAddressAllow == [ "172.16.36.100/32" ] && hy2.IPAddressAllow == service.IPAddressAllow;
+  assert builtins.elem "172.16.0.0/12" service.IPAddressDeny && hy2.IPAddressDeny == service.IPAddressDeny;
+  assert settings.route.rules == config.services.sing-box.settings.route.rules;
   true'
 # Inspect the production unit before the VM test driver reserves its serial port.
 serial=$(nix build --no-link --print-out-paths \

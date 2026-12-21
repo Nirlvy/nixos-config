@@ -10,16 +10,21 @@ let
     "192.168.0.0/16" "198.18.0.0/15" "198.51.100.0/24" "203.0.113.0/24" "224.0.0.0/3"
     "::/0"
   ];
+  resolver = if cfg.dnsServer == null then {
+    type = "https"; tag = "doh"; server = "1.1.1.1";
+  } else {
+    type = "udp"; tag = "provider-dns"; server = cfg.dnsServer; server_port = 53;
+  };
   # Resolve before matching CIDRs, including for a remote outbound.
   policy = {
     log.level = "warn";
     dns = {
       strategy = "ipv4_only";
-      servers = [{ type = "https"; tag = "doh"; server = "1.1.1.1"; }];
+      servers = [ resolver ];
     };
     outbounds = [{ type = "direct"; tag = "direct"; }];
     route = {
-      default_domain_resolver = "doh";
+      default_domain_resolver = resolver.tag;
       rules = [
         { network = "tcp"; port = [ 80 443 ]; invert = true; action = "reject"; }
         { domain = "metadata.google.internal"; action = "reject"; }
@@ -85,6 +90,10 @@ let
         CapabilityBoundingSet = bind;
         AmbientCapabilities = bind;
         IPAddressDeny = denied;
+        # The resolver dials its configured IPv4 directly. The /32 exception
+        # permits the service's DNS transport without removing any denied CIDR
+        # from the proxy route policy, including the resolver's private subnet.
+        IPAddressAllow = lib.optional (cfg.dnsServer != null) "${cfg.dnsServer}/32";
         # 1.14 starts its interface monitor even without TUN. No NET_ADMIN needed.
         RestrictAddressFamilies = [ "AF_UNIX" "AF_INET" "AF_NETLINK" ];
         MemoryMax = "200M";

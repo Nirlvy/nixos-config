@@ -268,6 +268,17 @@ Caddy 独占 ACME，关闭 TLS-ALPN-01 与 HTTP/3，签发失败不影响 REALIT
 
 AI 流量与其他未匹配的流量共用这个选择。EasyTier、Windows 进程、服务器地址、局域网和国内流量保留直连。仅允许代理访问公网 IPv4 的 TCP 80/443。Hysteria2 使用 UDP 传输，同样遵守这条目的地限制。未匹配直连的 UDP 直接拒绝。
 
+## 可选服务端 DNS
+
+默认两个代理监听器均通过 `1.1.1.1` 的 DoH 解析域名。如果 VPS 供应商提供专用 IPv4 DNS，可在该机的 `local.nix` 单独配置，例如：
+
+```nix
+networking.nameservers = [ "192.168.0.53" ];
+vps.dnsServer = "192.168.0.53";
+```
+
+第一行配置系统 DNS，第二行只配置 VLESS 和 Hysteria2 代理服务的 UDP/53 DNS。代理服务的网络沙箱仅增加指定 DNS 地址的 `/32` 例外；原有私网目的地址拒绝规则保留，代理客户端仍不能访问这些私网地址。该解析器必须从 VPS 可达，且它的解析结果仍受公网目的地址限制。其他机器不配置本选项时维持 DoH。用供应商实际提供的地址替换示例。
+
 ## 可选二级出口
 
 默认 `VPS-REALITY` 和 `VPS-HY2` 使用机房原生出口。先用 root 在机器上创建权限 0600 的 `/etc/vps/upstream.json`，再配置 `vps.upstreamFile`。文件是一个 [sing-box outbound](https://sing-box.sagernet.org/configuration/outbound/) 对象，标签固定为 `upstream`，可使用 SOCKS5、HTTP CONNECT 等支持 TCP 的独立出口。示例为占位值，实际凭据只保存在运行机器上。

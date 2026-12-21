@@ -29,6 +29,7 @@
   # Optional overrides for automatic public IPv4 discovery and proxy defaults.
   # vps.publicHost = "vps.example.com";
   # vps.hysteria2 = false;
+  # vps.dnsServer = "192.168.0.53"; # optional provider DNS; default is DoH
   # vps.upstreamFile = "/etc/vps/upstream.json";
 
   # tty1 and ttyS0 log in as vps.username with passwordless sudo by default.
