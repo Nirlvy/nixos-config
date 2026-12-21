@@ -273,7 +273,21 @@ Caddy 独占 ACME，关闭 TLS-ALPN-01 与 HTTP/3，签发失败不影响 REALIT
 
 EasyTier、服务器地址、局域网和国内流量先匹配直连规则，其余 UDP 流量会被拒绝。代理目标限公网 IPv4 的 TCP 80/443，使用 HY2 传输时同样适用。HY2 就绪后刷新订阅即可在各组中使用。
 
-配置二级出口后，构建时会把锁定版本的 `openai`、`anthropic`、`google-gemini` 和 `github-copilot` 列表展开为订阅中的域名规则。手机本地 GeoSite 库缺少这些分类也能加载。普通 GitHub 访问仍走 `VPS`。未配置二级出口时，AI 流量也跟随 `VPS`。
+### 海外 AI 分流
+
+只需设置 `vps.upstreamFile`。所有匹配的服务共用一个 `AI` 策略组。未配置二级出口时，订阅省略该组和相关规则，海外 AI 流量跟随 `VPS`。
+
+| 流量示例 | 默认策略 |
+| --- | --- |
+| ChatGPT、Claude、Grok、Perplexity、Mistral、OpenRouter | `AI` |
+| Gemini、Flow、AI Studio、NotebookLM、Gemini API、Vertex AI 全球和区域接口 | `AI` |
+| GitHub Copilot、Microsoft Copilot、Cursor、Windsurf、JetBrains AI | `AI` |
+| Midjourney、ElevenLabs、Suno、Runway | `AI` |
+| Google 账号登录、普通搜索、YouTube、普通 GitHub、Hugging Face 和 Ollama 模型下载 | 原有直连和 `VPS` 规则 |
+
+分流按请求域名生效。同一页面的登录、素材和生成请求可能走不同出口。刷新订阅后，可在连接日志中对照 `flow.google.com`、`aistudio.google.com` 和 `accounts.google.com`，前两个应命中 `AI`，第三个保留普通线路。
+
+规则来自 [V2Fly 社区的海外 AI 分类](https://github.com/v2fly/domain-list-community/blob/master/data/category-ai-!cn)。[通用模块](../../modules/base/network/proxy/vps/ai-rules.jq)排除模型下载、通用素材和客服站点，补充 Vertex AI、部分 Google 专用接口、Suno 和 Runway。构建时自动展开、去重，手机无需下载 AI 分类。规则版本由仓库锁定的 Nixpkgs 决定。上游列表随依赖更新和 VPS 重新部署生效，客户端刷新原订阅即可。
 
 ## 可选服务端 DNS
 
