@@ -1,13 +1,13 @@
 { stdenvNoCC, fetchFromGitHub, ... }:
 stdenvNoCC.mkDerivation {
   name = "StarRailGrubThemes";
-  version = "20261121-044459-unstable-2026-12-08";
+  version = "20261121-044459-unstable-2026-12-15";
 
   src = fetchFromGitHub {
     owner = "voidlhf";
     repo = "StarRailGrubThemes";
-    rev = "1abfe9cbbf30e9c8cae648e6a685df57db78887f";
-    hash = "sha256-qMn/TyFfkGone+m7AHffxR5veFDlvoTQ8CB7RVakYWw=";
+    rev = "1ebaff9c0e9df6a2d70bd222807fb994afc0e029";
+    hash = "sha256-BP3uiecduPv66DEDfeQY83zgbNx5ZuUmLXJTuT9rusQ=";
   };
 
   installPhase = ''
