@@ -31,7 +31,9 @@
   # vps.hysteria2 = false;
   # vps.dnsServer = "192.168.0.53"; # native REALITY and HY2 only; default is DoH
   # After installation, create this root-only file on the VPS (0600, tag "upstream").
-  # Setting the path enables the AI group and sends ISP DNS via the same outbound.
+  # This enables one AI group with built-in overseas AI rules and separate DNS
+  # through the same outbound. No client AI lists or per-service settings needed.
+  # Shared logins and Hugging Face downloads keep their ordinary routes.
   # vps.upstreamFile = "/etc/vps/upstream.json";
 
   # tty1 and ttyS0 log in as vps.username with passwordless sudo by default.

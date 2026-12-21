@@ -25,25 +25,13 @@ let
     };
   nodes = map (p: p.name) proxies;
   native = [ "VPS-REALITY" ] ++ lib.optional cfg.hysteria2 "VPS-HY2";
-  # Clients may reuse a GeoSite database without these categories. Expand the
-  # pinned lists at build time, preserving exact, suffix and regex matching.
+  # Expand the pinned list at build time. Clients only need the base GeoSite lists.
   aiRules = pkgs.runCommand "vps-ai-rules.jsonl" {
     nativeBuildInputs = [ pkgs.yq-go pkgs.jq ];
   } ''
     set -o pipefail
     yq -o=json '.lists' ${pkgs.v2ray-domain-list-community}/share/v2ray/geosite.dat_plain.yml |
-      jq -ec '
-        INDEX(.[]; .name) as $lists
-        | ("openai", "anthropic", "google-gemini", "github-copilot") as $name
-        | ($lists[$name].rules | select(length > 0) // error("Missing GeoSite list: " + $name))[]
-        | split(":@")[0]
-        | (index(":") // error("Invalid GeoSite rule")) as $sep
-        | ({domain:"DOMAIN-SUFFIX", full:"DOMAIN", regexp:"DOMAIN-REGEX", keyword:"DOMAIN-KEYWORD"}
-            [.[:$sep]] // error("Unknown GeoSite rule type")) as $type
-        | .[$sep+1:] as $value
-        | if $value == "" or ($value | contains(",")) then error("Invalid Mihomo domain rule")
-          else $type + "," + $value + ",AI" end
-      ' > "$out"
+      jq -ecf ${./ai-rules.jq} > "$out"
   '';
   template = (pkgs.formats.json { }).generate "vps-subscription.json" {
     mode = "rule";

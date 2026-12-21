@@ -87,9 +87,10 @@ pkgs.runCommand "check-vps" {
   ${credentials vps-subscription}
   site="$TMPDIR/run/vps-subscription/site"
   RUNTIME_DIRECTORY="$TMPDIR/run/vps-subscription" ${script vps-subscription}
-  # Simulate a cached client database without the Copilot list. Preserve the
+  # Simulate a cached client database without the AI lists. Preserve the
   # protobuf field length and leave the store file untouched.
-  LC_ALL=C sed 's/GITHUB-COPILOT/XITHUB-COPILOT/g' "$site/geosite.dat" > "$TMPDIR/client.dat"
+  LC_ALL=C sed -e 's/GITHUB-COPILOT/XITHUB-COPILOT/g' -e 's/CATEGORY-AI-!CN/XATEGORY-AI-!CN/g' \
+    "$site/geosite.dat" > "$TMPDIR/client.dat"
   mv -T "$TMPDIR/client.dat" "$site/geosite.dat"
   mihomo -t -d "$site" -f "$site/config.yaml"
   mihomo -t -d "$site" -f "$site/hy2.yaml"
@@ -106,9 +107,21 @@ pkgs.runCommand "check-vps" {
       $g[1].type == "url-test" and $g[1].proxies == $native and
       $g[2].type == "select" and $g[2].proxies == (["VPS-REALITY-ISP","VPS"] + $native) and
       .rules[-1] == "MATCH,VPS" and
+      ($ai | length) == ($ai | unique | length) and
       all($ai[]; startswith("DOMAIN") and endswith(",AI") and (contains(":@") | not)) and
-      (["DOMAIN-SUFFIX,openai.com,AI","DOMAIN-SUFFIX,claude.ai,AI","DOMAIN-SUFFIX,gemini.google.com,AI",
-        "DOMAIN-SUFFIX,githubcopilot.com,AI","DOMAIN,copilot-proxy.githubusercontent.com,AI"] - $ai) == []
+      (["openai.com","claude.ai","gemini.google.com","flow.google.com","aistudio.google.com",
+        "generativelanguage.googleapis.com","notebooklm.google.com","githubcopilot.com",
+        "copilot.microsoft.com","grok.com","x.ai","perplexity.ai","cursor.com","windsurf.com",
+        "openrouter.ai","mistral.ai","midjourney.com","elevenlabs.io","runwayml.com","suno.com"]
+       | map("DOMAIN-SUFFIX," + . + ",AI") - $ai) == [] and
+      (["DOMAIN,copilot-proxy.githubusercontent.com,AI","DOMAIN,aiplatform.googleapis.com,AI",
+        "DOMAIN,aiplatform.us.rep.googleapis.com,AI","DOMAIN,aiplatform.eu.rep.googleapis.com,AI"] - $ai) == [] and
+      any($ai[] | select(startswith("DOMAIN-REGEX,")) | split(",")[1];
+          . as $re | "us-central1-aiplatform.googleapis.com" | test($re)) and
+      all($ai[] | split(",")[1]; . as $host |
+          ["google.com","accounts.google.com","googleapis.com","googleusercontent.com","github.com",
+           "youtube.com","huggingface.co","hf.co","hf.space","ollama.com","envato.com",
+           "deepseek.com","kimi.ai","moonshot.ai","qwen.ai"] | index($host) == null)
     ' "$site/$file.yaml"
   done
 
@@ -127,6 +140,7 @@ pkgs.runCommand "check-vps" {
       [."proxy-groups"[].name] == ["VPS","VPS-AUTO"] and
       ."proxy-groups"[1].proxies == [.proxies[].name] and
       all(.proxies[]; .name != "VPS-REALITY-ISP") and
+      all(.rules[]; endswith(",AI") | not) and
       .rules[-2:] == ["NETWORK,UDP,REJECT","MATCH,VPS"]
     ' "$site/$file.yaml"
   done
