@@ -25,6 +25,26 @@ let
     };
   nodes = map (p: p.name) proxies;
   native = [ "VPS-REALITY" ] ++ lib.optional cfg.hysteria2 "VPS-HY2";
+  # Clients may reuse a GeoSite database without these categories. Expand the
+  # pinned lists at build time, preserving exact, suffix and regex matching.
+  aiRules = pkgs.runCommand "vps-ai-rules.jsonl" {
+    nativeBuildInputs = [ pkgs.yq-go pkgs.jq ];
+  } ''
+    set -o pipefail
+    yq -o=json '.lists' ${pkgs.v2ray-domain-list-community}/share/v2ray/geosite.dat_plain.yml |
+      jq -ec '
+        INDEX(.[]; .name) as $lists
+        | ("openai", "anthropic", "google-gemini", "github-copilot") as $name
+        | ($lists[$name].rules | select(length > 0) // error("Missing GeoSite list: " + $name))[]
+        | split(":@")[0]
+        | (index(":") // error("Invalid GeoSite rule")) as $sep
+        | ({domain:"DOMAIN-SUFFIX", full:"DOMAIN", regexp:"DOMAIN-REGEX", keyword:"DOMAIN-KEYWORD"}
+            [.[:$sep]] // error("Unknown GeoSite rule type")) as $type
+        | .[$sep+1:] as $value
+        | if $value == "" or ($value | contains(",")) then error("Invalid Mihomo domain rule")
+          else $type + "," + $value + ",AI" end
+      ' > "$out"
+  '';
   template = (pkgs.formats.json { }).generate "vps-subscription.json" {
     mode = "rule";
     mixed-port = 7890;
@@ -65,12 +85,7 @@ let
       "GEOIP,cn,DIRECT,no-resolve"
       # Hysteria2 is a UDP transport. The destination policy remains TCP-only.
       "NETWORK,UDP,REJECT"
-    ] ++ lib.optionals upstream [
-      "GEOSITE,openai,AI"
-      "GEOSITE,anthropic,AI"
-      "GEOSITE,google-gemini,AI"
-      "GEOSITE,github-copilot,AI"
-    ] ++ [ "MATCH,VPS" ];
+    ];
   };
   caddyfile = pkgs.writeText "vps-subscription.Caddyfile" ''
     {
@@ -170,6 +185,7 @@ in
       url="https://$VPS_HOST:${port}/$VPS_SUB_TOKEN/"
       cd "$CREDENTIALS_DIRECTORY"
       url="$url" jq -e --slurpfile node node.json \
+        --slurpfile ai ${if upstream then aiRules else "/dev/null"} \
         --rawfile external ${if upstream then "external" else "/dev/null"} \
         --rawfile hy2 ${if cfg.hysteria2 then "hy2" else "/dev/null"} '
         $node[0] as $n | env.VPS_HOST as $host
@@ -183,7 +199,7 @@ in
               | ."reality-opts" = {"public-key": $n.publicKey, "short-id": $n.shortId}
             end)
         | .rules |= [(if ($host | test("^[0-9.]+$")) then "IP-CIDR,\($host)/32,DIRECT,no-resolve"
-                      else "DOMAIN,\($host),DIRECT" end)] + .
+                      else "DOMAIN,\($host),DIRECT" end)] + . + $ai + ["MATCH,VPS"]
       ' ${template} > "$site/config.yaml"
       ${lib.optionalString cfg.hysteria2 ''
         mv "$site/config.yaml" "$site/hy2.yaml"
