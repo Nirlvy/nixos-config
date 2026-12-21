@@ -128,6 +128,13 @@ in
     settings = policy // {
       inbounds = [ reality ];
       outbounds = policy.outbounds ++ lib.optional upstream { _secret = cfg.upstreamFile; quote = false; };
+      # Resolve through the selected exit before applying the shared CIDR restrictions.
+      dns = policy.dns // lib.optionalAttrs upstream {
+        servers = policy.dns.servers ++ [
+          { type = "https"; tag = "isp-doh"; server = "1.1.1.1"; detour = "upstream"; }
+        ];
+        rules = [{ auth_user = "external"; action = "route"; server = "isp-doh"; }];
+      };
       route = policy.route // {
         rules = policy.route.rules ++ lib.optional upstream {
           auth_user = "external"; action = "route"; outbound = "upstream";

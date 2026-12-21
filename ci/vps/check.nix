@@ -1,13 +1,15 @@
 { flake, system ? builtins.currentSystem }:
 let
   inherit (flake.inputs.nixpkgs) lib;
-  # Exercise both listeners and the optional outbound in one configuration.
-  inherit (lib.nixosSystem {
+  native = lib.nixosSystem {
     inherit system;
-    modules = [
-      flake.nixosModules.vps
-      { vps.upstreamFile = "/etc/vps/upstream.json"; }
-    ];
+    modules = [ flake.nixosModules.vps ];
+  };
+  inherit (native.extendModules {
+    modules = [{
+      vps.dnsServer = "192.168.0.53";
+      vps.upstreamFile = "/etc/vps/upstream.json";
+    }];
   }) config pkgs;
   inherit (config.systemd.services) vps-init vps-address sing-box vps-subscription;
   hy2 = config.systemd.services."vps-hysteria2@";
@@ -60,6 +62,15 @@ pkgs.runCommand "check-vps" {
   openssl req -x509 -newkey ed25519 -nodes -subj /CN=${ip} -addext subjectAltName=IP:${ip} \
     -keyout "$cert/${ip}.key" -out "$cert/${ip}.crt"
   ${server hy2}
+  # Only the external REALITY identity should resolve through the second exit.
+  jq -e --slurpfile h run/vps-hysteria2/config.json '
+    .inbounds[0].users[1].name as $user |
+    .dns.servers[0].tag == "provider-dns" and
+    .dns.servers[1] == {type:"https",tag:"isp-doh",server:"1.1.1.1",detour:"upstream"} and
+    .dns.rules == [{auth_user:$user,action:"route",server:"isp-doh"}] and
+    .route.rules[-1] == {auth_user:$user,action:"route",outbound:"upstream"} and
+    $h[0].dns.servers == [.dns.servers[0]] and ($h[0].dns | has("rules") | not)
+  ' run/sing-box/config.json
   # Caddy must be able to open the empty marker under the service's 0077 umask.
   (
     export RUNTIME_DIRECTORY="$TMPDIR/run/vps-hysteria2"
@@ -79,14 +90,17 @@ pkgs.runCommand "check-vps" {
   mihomo -t -d "$site" -f "$site/config.yaml"
   mihomo -t -d "$site" -f "$site/hy2.yaml"
 
-  # Both automatic groups must stay native, including before HY2 is ready.
+  # Both subscription variants keep automatic probes on the native nodes.
   for file in config hy2; do
     jq -e --arg file "$file" '
       (["VPS-REALITY"] + (if $file == "hy2" then ["VPS-HY2"] else [] end)) as $native |
       ."proxy-groups" as $g |
-      $g[0].proxies == (["VPS-AUTO", "VPS-FAILOVER"] + [.proxies[].name] + ["DIRECT"]) and
-      [$g[1:][] | .type] == ["url-test", "fallback"] and
-      all($g[1:][]; .proxies == $native and .interval > 0 and .url != null)
+      [$g[].name] == ["VPS","VPS-AUTO","AI"] and
+      $g[0].proxies == (["VPS-AUTO"] + [.proxies[].name] + ["DIRECT"]) and
+      $g[1].type == "url-test" and $g[1].proxies == $native and
+      $g[2].type == "select" and $g[2].proxies == (["VPS-REALITY-ISP","VPS"] + $native) and
+      .rules[-6:] == ["NETWORK,UDP,REJECT","GEOSITE,openai,AI","GEOSITE,anthropic,AI",
+        "GEOSITE,google-gemini,AI","GEOSITE,github-copilot,AI","MATCH,VPS"]
     ' "$site/$file.yaml"
   done
 
@@ -95,6 +109,19 @@ pkgs.runCommand "check-vps" {
     [.proxies[].uuid // empty] == [$v[0].inbounds[].users[].uuid] and
     (.proxies[] | select(.type == "hysteria2") | .password == $h[0].inbounds[0].users[0].password)
   ' "$site/hy2.yaml"
+
+  # Disabling the exit must work even on a machine with an old upstream UUID.
+  ${credentials native.config.systemd.services.vps-subscription}
+  RUNTIME_DIRECTORY="$TMPDIR/run/vps-subscription" ${script native.config.systemd.services.vps-subscription}
+  for file in config hy2; do
+    mihomo -t -d "$site" -f "$site/$file.yaml"
+    jq -e '
+      [."proxy-groups"[].name] == ["VPS","VPS-AUTO"] and
+      ."proxy-groups"[1].proxies == [.proxies[].name] and
+      all(.proxies[]; .name != "VPS-REALITY-ISP") and
+      .rules[-2:] == ["NETWORK,UDP,REJECT","MATCH,VPS"]
+    ' "$site/$file.yaml"
+  done
 
   # A missing subscription token must not block REALITY. A mismatched key must.
   rm var/lib/vps-credentials/subscription-token
