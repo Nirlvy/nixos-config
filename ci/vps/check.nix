@@ -87,6 +87,10 @@ pkgs.runCommand "check-vps" {
   ${credentials vps-subscription}
   site="$TMPDIR/run/vps-subscription/site"
   RUNTIME_DIRECTORY="$TMPDIR/run/vps-subscription" ${script vps-subscription}
+  # Simulate a cached client database without the Copilot list. Preserve the
+  # protobuf field length and leave the store file untouched.
+  LC_ALL=C sed 's/GITHUB-COPILOT/XITHUB-COPILOT/g' "$site/geosite.dat" > "$TMPDIR/client.dat"
+  mv -T "$TMPDIR/client.dat" "$site/geosite.dat"
   mihomo -t -d "$site" -f "$site/config.yaml"
   mihomo -t -d "$site" -f "$site/hy2.yaml"
 
@@ -95,12 +99,16 @@ pkgs.runCommand "check-vps" {
     jq -e --arg file "$file" '
       (["VPS-REALITY"] + (if $file == "hy2" then ["VPS-HY2"] else [] end)) as $native |
       ."proxy-groups" as $g |
+      (.rules | index("NETWORK,UDP,REJECT") // error("Missing UDP policy")) as $udp |
+      .rules[$udp+1:-1] as $ai |
       [$g[].name] == ["VPS","VPS-AUTO","AI"] and
       $g[0].proxies == (["VPS-AUTO"] + [.proxies[].name] + ["DIRECT"]) and
       $g[1].type == "url-test" and $g[1].proxies == $native and
       $g[2].type == "select" and $g[2].proxies == (["VPS-REALITY-ISP","VPS"] + $native) and
-      .rules[-6:] == ["NETWORK,UDP,REJECT","GEOSITE,openai,AI","GEOSITE,anthropic,AI",
-        "GEOSITE,google-gemini,AI","GEOSITE,github-copilot,AI","MATCH,VPS"]
+      .rules[-1] == "MATCH,VPS" and
+      all($ai[]; startswith("DOMAIN") and endswith(",AI") and (contains(":@") | not)) and
+      (["DOMAIN-SUFFIX,openai.com,AI","DOMAIN-SUFFIX,claude.ai,AI","DOMAIN-SUFFIX,gemini.google.com,AI",
+        "DOMAIN-SUFFIX,githubcopilot.com,AI","DOMAIN,copilot-proxy.githubusercontent.com,AI"] - $ai) == []
     ' "$site/$file.yaml"
   done
 

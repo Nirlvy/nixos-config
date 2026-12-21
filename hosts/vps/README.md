@@ -273,7 +273,7 @@ Caddy 独占 ACME，关闭 TLS-ALPN-01 与 HTTP/3，签发失败不影响 REALIT
 
 EasyTier、服务器地址、局域网和国内流量先匹配直连规则，其余 UDP 流量会被拒绝。代理目标限公网 IPv4 的 TCP 80/443，使用 HY2 传输时同样适用。HY2 就绪后刷新订阅即可在各组中使用。
 
-配置二级出口后，Mihomo 按 GeoSite 的 `openai`、`anthropic`、`google-gemini` 和 `github-copilot` 域名列表选择 `AI`。普通 GitHub 访问仍走 `VPS`。未配置二级出口时，AI 流量也跟随 `VPS`。
+配置二级出口后，构建时会把锁定版本的 `openai`、`anthropic`、`google-gemini` 和 `github-copilot` 列表展开为订阅中的域名规则。手机本地 GeoSite 库缺少这些分类也能加载。普通 GitHub 访问仍走 `VPS`。未配置二级出口时，AI 流量也跟随 `VPS`。
 
 ## 可选服务端 DNS
 
@@ -316,6 +316,7 @@ vps.upstreamFile = "/etc/vps/upstream.json";
 
 ## 故障排查
 
+- 如果旧订阅提示 `list github-copilot not found`，升级服务器配置后刷新原订阅，确认 AI 规则中有 `DOMAIN-SUFFIX,githubcopilot.com,AI`。国内和局域网直连仍使用客户端的 `cn` 和 `private` 基础分类。
 - 首次初始化前可写入 `/etc/vps/reality-peer`。已有节点会复用历史对端。节点文件 `vless-node.json` 和 `reality-private-key` 必须配套，损坏时从备份恢复，切勿删除目录来修复。恢复后重启 `vps-init` 和相关服务。
 - 如果仅 `subscription-token` 损坏，恢复为 root 所有、权限 0600，再重启 `vps-subscription`。检查地址及证书可用 `journalctl -b -u vps-address -u vps-subscription -u 'vps-hysteria2@*'`。
 - 保留 nftables 的 SYN 突发限制和 systemd 目的地址限制。锁定的 sing-box 1.14.3 没有 mihomo 按 REALITY 未认证回落流量单独限速的字段，迁移后这部分流量不再有原先的 32 KiB/s 限制。
