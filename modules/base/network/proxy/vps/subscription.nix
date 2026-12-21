@@ -24,18 +24,7 @@ let
       skip-cert-verify = false;
     };
   nodes = map (p: p.name) proxies;
-  # Never probe or fall back to the optional ISP exit or DIRECT.
-  probe = {
-    proxies = [ "VPS-REALITY" ] ++ lib.optional cfg.hysteria2 "VPS-HY2";
-    url = "https://www.gstatic.com/generate_204";
-    interval = 300;
-    timeout = 5000;
-    lazy = true;
-  };
-  groups = [
-    (probe // { name = "VPS-AUTO"; type = "url-test"; tolerance = 50; })
-    (probe // { name = "VPS-FAILOVER"; type = "fallback"; })
-  ];
+  native = [ "VPS-REALITY" ] ++ lib.optional cfg.hysteria2 "VPS-HY2";
   template = (pkgs.formats.json { }).generate "vps-subscription.json" {
     mode = "rule";
     mixed-port = 7890;
@@ -47,9 +36,23 @@ let
       {
         name = "VPS";
         type = "select";
-        proxies = map (g: g.name) groups ++ nodes ++ [ "DIRECT" ];
+        proxies = [ "VPS-AUTO" ] ++ nodes ++ [ "DIRECT" ];
       }
-    ] ++ groups;
+      {
+        name = "VPS-AUTO";
+        type = "url-test";
+        proxies = native;
+        url = "https://www.gstatic.com/generate_204";
+        interval = 300;
+        timeout = 5000;
+        tolerance = 50;
+        lazy = true;
+      }
+    ] ++ lib.optional upstream {
+      name = "AI";
+      type = "select";
+      proxies = [ "VPS-REALITY-ISP" "VPS" ] ++ native;
+    };
     rules = [
       "PROCESS-NAME,easytier-core.exe,DIRECT"
       "PROCESS-NAME,easytier-gui.exe,DIRECT"
@@ -62,8 +65,12 @@ let
       "GEOIP,cn,DIRECT,no-resolve"
       # Hysteria2 is a UDP transport. The destination policy remains TCP-only.
       "NETWORK,UDP,REJECT"
-      "MATCH,VPS"
-    ];
+    ] ++ lib.optionals upstream [
+      "GEOSITE,openai,AI"
+      "GEOSITE,anthropic,AI"
+      "GEOSITE,google-gemini,AI"
+      "GEOSITE,github-copilot,AI"
+    ] ++ [ "MATCH,VPS" ];
   };
   caddyfile = pkgs.writeText "vps-subscription.Caddyfile" ''
     {

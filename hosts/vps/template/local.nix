@@ -29,7 +29,9 @@
   # Optional overrides for automatic public IPv4 discovery and proxy defaults.
   # vps.publicHost = "vps.example.com";
   # vps.hysteria2 = false;
-  # vps.dnsServer = "192.168.0.53"; # optional provider DNS; default is DoH
+  # vps.dnsServer = "192.168.0.53"; # native REALITY and HY2 only; default is DoH
+  # After installation, create this root-only file on the VPS (0600, tag "upstream").
+  # Setting the path enables the AI group and sends ISP DNS via the same outbound.
   # vps.upstreamFile = "/etc/vps/upstream.json";
 
   # tty1 and ttyS0 log in as vps.username with passwordless sudo by default.

@@ -84,6 +84,8 @@ nix build --no-link .#nixosConfigurations.vps.config.system.build.toplevel
 | `vps.username` | 可选，默认 `nirlvy`。以小写字母或下划线开头，后续可含小写字母、数字、下划线和连字符，最长 32 个字符。避开已有系统账号。 |
 | `networking.hostName` | 可选，默认 `vps`。设置系统主机名，部署入口始终为 `#vps`。公网地址由 `vps.publicHost` 或自动发现决定。 |
 | `vps.consoleAutologin` | KVM 默认开启。`tty1` 和 `ttyS0` 自动登录上述管理员，能打开控制台的人可免密执行 `sudo`。共享面板请设为 `false`。 |
+| `vps.dnsServer` | 可选，指定原生出口使用的[服务端 DNS](#可选服务端-dns)。 |
+| `vps.upstreamFile` | 可选，安装完成后按[二级出口](#可选二级出口)配置。设置路径会自动启用 AI 策略组和独立 DNS。 |
 
 假设系统盘为 `/dev/vda` 且供应商支持 DHCP，下面的配置会创建用户 `nirlvy`，将主机命名为 `edge-01`。将公钥占位符替换为完整内容，删除用不到的行。
 
@@ -229,7 +231,8 @@ nixos-rebuild test --flake /etc/nixos#vps
   # 以下均可选，填入实际值后再取消注释
   # vps.publicHost = "proxy.example.org";
   # vps.hysteria2 = false; # 仅使用 REALITY 时关闭 HY2
-  # vps.upstreamFile = "/etc/vps/upstream.json";
+  # vps.dnsServer = "192.168.0.53"; # 原生出口可选的供应商 DNS
+  # vps.upstreamFile = "/etc/vps/upstream.json"; # 先在 VPS 上创建文件
 }
 ```
 
@@ -260,24 +263,30 @@ Caddy 独占 ACME，关闭 TLS-ALPN-01 与 HTTP/3，签发失败不影响 REALIT
 
 代理、地址发现、凭据初始化、订阅与入站保护集中在 [VPS 代理模块](../../modules/base/network/proxy/vps/)。Hysteria2 确认监听后会创建权限为 `0644` 的空文件 `/run/vps-hysteria2/ready-地址`，供 Caddy 检查。包含凭据的 `config.json` 保持 `0600`。升级时可删除 `local.nix` 中为这个标记额外添加的 `chmod` 命令。
 
-`VPS` 仍是手动选择入口。新订阅默认选 `VPS-AUTO`，已有客户端可能保留原选择。自动组只使用 REALITY 和已就绪的 HY2，不会切到 DIRECT 或二级出口。HY2 就绪后需刷新订阅才会加入。
+刷新订阅后使用规则模式。已有客户端可能保留上次选择，升级后请核对各组。
 
-- `VPS-AUTO` 每 300 秒按需探测 HTTP 响应延迟，容差 50 毫秒。它不测下载带宽。
-- `VPS-FAILOVER` 按顺序优先用 REALITY，探测失败后用可用的 HY2。两组使用同一个 HTTPS 204 网址，超时 5 秒。
-- 仍可手动指定单个节点、DIRECT 或已配置的 `VPS-REALITY-ISP`。
+| 策略组 | 默认行为 | 可选范围 |
+| --- | --- | --- |
+| `VPS` | 普通代理流量默认选 `VPS-AUTO` | 可手动选择订阅中的节点或 `DIRECT` |
+| `VPS-AUTO` | 每 300 秒按需探测 HTTPS 响应时间，超时 5 秒，容差 50 毫秒 | 只在原生 REALITY 和已就绪的 HY2 中选择 |
+| `AI` | 仅配置二级出口时出现，默认固定使用 `VPS-REALITY-ISP` | 可手动改为跟随 `VPS`，或指定原生 REALITY、已就绪的 HY2 |
 
-AI 流量与其他未匹配的流量共用这个选择。EasyTier、Windows 进程、服务器地址、局域网和国内流量保留直连。仅允许代理访问公网 IPv4 的 TCP 80/443。Hysteria2 使用 UDP 传输，同样遵守这条目的地限制。未匹配直连的 UDP 直接拒绝。
+EasyTier、服务器地址、局域网和国内流量先匹配直连规则，其余 UDP 流量会被拒绝。代理目标限公网 IPv4 的 TCP 80/443，使用 HY2 传输时同样适用。HY2 就绪后刷新订阅即可在各组中使用。
+
+配置二级出口后，Mihomo 按 GeoSite 的 `openai`、`anthropic`、`google-gemini` 和 `github-copilot` 域名列表选择 `AI`。普通 GitHub 访问仍走 `VPS`。未配置二级出口时，AI 流量也跟随 `VPS`。
 
 ## 可选服务端 DNS
 
-默认两个代理监听器均通过 `1.1.1.1` 的 DoH 解析域名。如果 VPS 供应商提供专用 IPv4 DNS，可在该机的 `local.nix` 单独配置，例如：
+原生 REALITY 和 HY2 默认通过 `1.1.1.1` 的 DoH 解析域名。如果 VPS 供应商提供专用 IPv4 DNS，可在该机的 `local.nix` 中按以下示例配置。
 
 ```nix
 networking.nameservers = [ "192.168.0.53" ];
 vps.dnsServer = "192.168.0.53";
 ```
 
-第一行配置系统 DNS，第二行只配置 VLESS 和 Hysteria2 代理服务的 UDP/53 DNS。代理服务的网络沙箱仅增加指定 DNS 地址的 `/32` 例外；原有私网目的地址拒绝规则保留，代理客户端仍不能访问这些私网地址。该解析器必须从 VPS 可达，且它的解析结果仍受公网目的地址限制。其他机器不配置本选项时维持 DoH。用供应商实际提供的地址替换示例。
+第一行配置系统 DNS，第二行指定原生出口使用的 UDP/53 解析器。请替换为 VPS 可达的实际地址。服务仅增加该解析器的 `/32` 访问例外，代理请求仍受私网目的地址拒绝规则限制。
+
+`VPS-REALITY-ISP` 通过二级出口访问 `1.1.1.1:443` 的 DoH 服务来解析目标域名，避免使用机房专用的解析结果。独立 DNS 跟随出口，手动将整个 `VPS` 组切到该节点也生效。二级出口需允许这条 HTTPS 连接。解析后仍检查目标地址。
 
 ## 可选二级出口
 
@@ -295,7 +304,15 @@ vps.dnsServer = "192.168.0.53";
 }
 ```
 
-启用后，`VPS` 组增加 `VPS-REALITY-ISP`。选中它后，所有匹配该组的流量都使用二级出口。两个 REALITY 节点共用单个 TCP 端口，按不同 UUID 对应的认证用户分流。外部出口离线时该节点失败，绝不自动换回直出。配置文件缺失或格式错误会阻止共享该配置的 REALITY 服务启动。更换文件后重启 `sing-box`，停用时先移除选项并重建。勿把文件内容写入 Nix、Git 或命令行参数。
+文件就绪后，在 `local.nix` 中启用以下设置。若原先用本机模块改写订阅和二级 DNS，移除对应导入和覆盖项，保留凭据文件。
+
+```nix
+vps.upstreamFile = "/etc/vps/upstream.json";
+```
+
+按[防失联更新](#已有-vps-的防失联更新)试运行。在客户端刷新原订阅，核对 `AI` 默认选中 `VPS-REALITY-ISP`，`VPS` 默认选中 `VPS-AUTO`。用连接日志确认分流，再分别核对两个出口 IP，验证后确认部署。
+
+两个 REALITY 节点共用 TCP 443，按不同 UUID 分流。二级出口离线时该节点请求失败，不会自动改走原生出口。文件缺失或格式错误会阻止共享配置的 REALITY 服务启动。更换文件后运行 `sudo systemctl restart sing-box`。停用时先删除 `vps.upstreamFile` 设置并重建，刷新订阅后再移除凭据文件。勿把凭据写入 Nix、Git 或命令行参数。
 
 ## 故障排查
 

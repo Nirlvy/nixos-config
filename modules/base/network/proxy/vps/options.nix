@@ -17,12 +17,12 @@ in
     dnsServer = lib.mkOption {
       type = lib.types.nullOr (lib.types.strMatching "${octet}([.]${octet}){3}");
       default = null;
-      description = "Optional IPv4 UDP DNS resolver for both proxy listeners. The default is public DoH.";
+      description = "Optional IPv4 UDP DNS resolver for native REALITY and Hysteria2 traffic. Defaults to public DoH.";
     };
     upstreamFile = lib.mkOption {
       type = lib.types.nullOr (lib.types.strMatching "/(etc|run|var/lib)/.+");
       default = null;
-      description = "Absolute runtime path to one sing-box outbound JSON object tagged upstream.";
+      description = "Runtime path to a sing-box outbound JSON object tagged upstream. Enables the AI selector and DNS over HTTPS through that outbound.";
     };
   };
 }
