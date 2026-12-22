@@ -26,7 +26,18 @@ let
     route = {
       default_domain_resolver = resolver.tag;
       rules = [
-        { network = "tcp"; port = [ 80 443 ]; invert = true; action = "reject"; }
+        # Allow UDP and web TCP to continue through the same destination and
+        # authenticated exit checks. Do not route UDP directly at this point.
+        {
+          type = "logical";
+          mode = "or";
+          rules = [
+            { network = "tcp"; port = [ 80 443 ]; }
+            { network = "udp"; }
+          ];
+          invert = true;
+          action = "reject";
+        }
         { domain = "metadata.google.internal"; action = "reject"; }
         { action = "resolve"; }
         { ip_cidr = denied; action = "reject"; }
