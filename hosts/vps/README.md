@@ -267,16 +267,23 @@ Caddy 独占 ACME，关闭 TLS-ALPN-01 与 HTTP/3，签发失败不影响 REALIT
 
 | 策略组 | 默认行为 | 可选范围 |
 | --- | --- | --- |
-| `VPS` | 普通代理流量默认选 `VPS-REALITY` | 可手动选择订阅中的节点或 `DIRECT` |
-| `AI` | 仅配置二级出口时出现，默认固定使用 `VPS-REALITY-ISP` | 可手动改为跟随 `VPS`，或指定原生 REALITY、已就绪的 HY2 |
+| `VPS` | 普通 TCP 流量默认选 `VPS-REALITY` | 可手动选择订阅中的节点或 `DIRECT` |
+| `AI` | 仅配置二级出口时出现，AI 的 TCP 流量默认使用 `VPS-REALITY-ISP` | 可手动改为跟随 `VPS`，或指定原生 REALITY、已就绪的 HY2 |
 
 订阅不再定时测速或自动切换节点。升级后如客户端仍记着旧的自动组，刷新订阅并在 `VPS` 中手动选择节点。HY2 就绪后刷新订阅即可在各组中使用。
 
-EasyTier、服务器地址、局域网和国内流量先匹配直连规则，其余 UDP 流量会被拒绝。代理目标限公网 IPv4 的 TCP 80/443，使用 HY2 传输时同样适用。
+EasyTier、服务器地址、局域网和国内流量优先直连。其余流量按下表处理。
+
+| 匹配条件 | TCP | UDP |
+| --- | --- | --- |
+| 启用 `AI` 组且命中内置的 `vps-ai` 域名规则集 | 按 `AI` 选择 | 拒绝，即使 `AI` 跟随已选直连的 `VPS` |
+| 其他流量，包括未配置 `AI` 组时的所有剩余流量 | 按 `VPS` 选择 | 从本机直连 |
+
+游戏等非 AI 的 UDP 使用本机网络出口，切换节点不改变这条路径。仅有目标 IP 且客户端无法识别域名的 UDP 也会直连。VPS 仍只代理公网 IPv4 的 TCP 80/443，使用 HY2 传输时同样适用。
 
 ### 海外 AI 分流
 
-只需设置 `vps.upstreamFile`。所有匹配的服务共用一个 `AI` 策略组。未配置二级出口时，订阅省略该组和相关规则，海外 AI 流量跟随 `VPS`。
+只需设置 `vps.upstreamFile`。订阅内置一份域名规则集，TCP 分流和 UDP 拦截共用这份列表。未配置二级出口时，订阅省略该组和规则集。下表列出启用分流时的 TCP 策略。
 
 | 流量示例 | 默认策略 |
 | --- | --- |
@@ -331,7 +338,7 @@ vps.upstreamFile = "/etc/vps/upstream.json";
 
 ## 故障排查
 
-- 如果旧订阅提示 `list github-copilot not found`，升级服务器配置后刷新原订阅，确认 AI 规则中有 `DOMAIN-SUFFIX,githubcopilot.com,AI`。国内和局域网直连仍使用客户端的 `cn` 和 `private` 基础分类。
+- 如果旧订阅提示 `list github-copilot not found`，升级服务器配置后刷新原订阅，确认 `vps-ai` 规则集中有 `DOMAIN-SUFFIX,githubcopilot.com`。国内和局域网直连仍使用客户端的 `cn` 和 `private` 基础分类。
 - 首次初始化前可写入 `/etc/vps/reality-peer`。已有节点会复用历史对端。节点文件 `vless-node.json` 和 `reality-private-key` 必须配套，损坏时从备份恢复，切勿删除目录来修复。恢复后重启 `vps-init` 和相关服务。
 - 如果仅 `subscription-token` 损坏，恢复为 root 所有、权限 0600，再重启 `vps-subscription`。检查地址及证书可用 `journalctl -b -u vps-address -u vps-subscription -u 'vps-hysteria2@*'`。
 - 保留 nftables 的 SYN 突发限制和 systemd 目的地址限制。锁定的 sing-box 1.14.3 没有 mihomo 按 REALITY 未认证回落流量单独限速的字段，迁移后这部分流量不再有原先的 32 KiB/s 限制。

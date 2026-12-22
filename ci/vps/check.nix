@@ -102,21 +102,24 @@ pkgs.runCommand "check-vps" {
     jq -e --arg file "$file" '
       (["VPS-REALITY"] + (if $file == "hy2" then ["VPS-HY2"] else [] end)) as $native |
       ."proxy-groups" as $g |
-      (.rules | index("NETWORK,UDP,REJECT") // error("Missing UDP policy")) as $udp |
-      .rules[$udp+1:-1] as $ai |
+      ."rule-providers"."vps-ai" as $provider |
+      $provider.payload as $ai |
       [$g[].name] == ["VPS","AI"] and all($g[]; .type == "select") and
       $g[0].proxies == ([.proxies[].name] + ["DIRECT"]) and $g[0].proxies[0] == "VPS-REALITY" and
       $g[1].proxies == (["VPS-REALITY-ISP","VPS"] + $native) and
-      .rules[-1] == "MATCH,VPS" and
+      $provider.type == "inline" and $provider.behavior == "classical" and
+      all(.rules[:-4][]; (contains("NETWORK,UDP") or endswith(",REJECT")) | not) and
+      .rules[-4:] == ["AND,((NETWORK,UDP),(RULE-SET,vps-ai)),REJECT",
+                      "RULE-SET,vps-ai,AI","NETWORK,UDP,DIRECT","MATCH,VPS"] and
       ($ai | length) == ($ai | unique | length) and
-      all($ai[]; startswith("DOMAIN") and endswith(",AI") and (contains(":@") | not)) and
+      all($ai[]; startswith("DOMAIN") and (split(",") | length) == 2 and (contains(":@") | not)) and
       (["openai.com","claude.ai","gemini.google.com","flow.google.com","aistudio.google.com",
         "generativelanguage.googleapis.com","notebooklm.google.com","githubcopilot.com",
         "copilot.microsoft.com","grok.com","x.ai","perplexity.ai","cursor.com","windsurf.com",
         "openrouter.ai","mistral.ai","midjourney.com","elevenlabs.io","runwayml.com","suno.com"]
-       | map("DOMAIN-SUFFIX," + . + ",AI") - $ai) == [] and
-      (["DOMAIN,copilot-proxy.githubusercontent.com,AI","DOMAIN,aiplatform.googleapis.com,AI",
-        "DOMAIN,aiplatform.us.rep.googleapis.com,AI","DOMAIN,aiplatform.eu.rep.googleapis.com,AI"] - $ai) == [] and
+       | map("DOMAIN-SUFFIX," + .) - $ai) == [] and
+      (["DOMAIN,copilot-proxy.githubusercontent.com","DOMAIN,aiplatform.googleapis.com",
+        "DOMAIN,aiplatform.us.rep.googleapis.com","DOMAIN,aiplatform.eu.rep.googleapis.com"] - $ai) == [] and
       any($ai[] | select(startswith("DOMAIN-REGEX,")) | split(",")[1];
           . as $re | "us-central1-aiplatform.googleapis.com" | test($re)) and
       all($ai[] | split(",")[1]; . as $host |
@@ -142,8 +145,9 @@ pkgs.runCommand "check-vps" {
       [$g[].name] == ["VPS"] and $g[0].type == "select" and
       $g[0].proxies == ([.proxies[].name] + ["DIRECT"]) and $g[0].proxies[0] == "VPS-REALITY" and
       all(.proxies[]; .name != "VPS-REALITY-ISP") and
-      all(.rules[]; endswith(",AI") | not) and
-      .rules[-2:] == ["NETWORK,UDP,REJECT","MATCH,VPS"]
+      (has("rule-providers") | not) and
+      all(.rules[]; (endswith(",AI") or contains("vps-ai") or endswith(",REJECT")) | not) and
+      .rules[-2:] == ["NETWORK,UDP,DIRECT","MATCH,VPS"]
     ' "$site/$file.yaml"
   done
 

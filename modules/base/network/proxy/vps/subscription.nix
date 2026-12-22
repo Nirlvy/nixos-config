@@ -61,8 +61,14 @@ let
       "GEOSITE,cn,DIRECT"
       "GEOIP,private,DIRECT,no-resolve"
       "GEOIP,cn,DIRECT,no-resolve"
-      # Hysteria2 is a UDP transport. The destination policy remains TCP-only.
-      "NETWORK,UDP,REJECT"
+    ] ++ lib.optionals upstream [
+      # Reject before consulting the selector, even when AI follows VPS/DIRECT.
+      "AND,((NETWORK,UDP),(RULE-SET,vps-ai)),REJECT"
+      "RULE-SET,vps-ai,AI"
+    ] ++ [
+      # The VPS only forwards TCP destinations, including over Hysteria2.
+      "NETWORK,UDP,DIRECT"
+      "MATCH,VPS"
     ];
   };
   caddyfile = pkgs.writeText "vps-subscription.Caddyfile" ''
@@ -176,8 +182,11 @@ in
               | .servername = $n.serverName
               | ."reality-opts" = {"public-key": $n.publicKey, "short-id": $n.shortId}
             end)
+        | if ($ai | length) > 0 then
+            ."rule-providers"."vps-ai" = {type:"inline", behavior:"classical", payload:$ai}
+          else . end
         | .rules |= [(if ($host | test("^[0-9.]+$")) then "IP-CIDR,\($host)/32,DIRECT,no-resolve"
-                      else "DOMAIN,\($host),DIRECT" end)] + . + $ai + ["MATCH,VPS"]
+                      else "DOMAIN,\($host),DIRECT" end)] + .
       ' ${template} > "$site/config.yaml"
       ${lib.optionalString cfg.hysteria2 ''
         mv "$site/config.yaml" "$site/hy2.yaml"

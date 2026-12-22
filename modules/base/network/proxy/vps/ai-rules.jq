@@ -28,13 +28,14 @@ def extra:
     "full:aiplatform.eu.rep.googleapis.com"
   ];
 
+# Classical provider entries have no action. Both protocols use the same list.
 def mihomo:
   (index(":") // error("Invalid GeoSite rule")) as $sep
   | ({domain:"DOMAIN-SUFFIX", full:"DOMAIN", regexp:"DOMAIN-REGEX", keyword:"DOMAIN-KEYWORD"}
       [.[:$sep]] // error("Unknown GeoSite rule type")) as $type
   | .[$sep+1:] as $value
   | if $value == "" or ($value | contains(",")) then error("Invalid Mihomo domain rule")
-    else $type + "," + $value + ",AI" end;
+    else $type + "," + $value end;
 
 INDEX(.[]; .name)
 | (rules("category-ai-!cn") + extra - excluded)
