@@ -31,19 +31,4 @@ in
       }
     '';
   };
-
-  services.fail2ban.jails.vps-reality = {
-    # Count only invalid REALITY handshakes, never a peer dial error or a bare SYN.
-    filter.Definition = {
-      journalmatch = "_SYSTEMD_UNIT=sing-box.service";
-      failregex = ''^\S+ sing-box\[\d+\]: \S+ \[\S+ \S+\] inbound/vless\[reality\]: process connection from <ADDR>:\d+: TLS handshake: REALITY: processed invalid connection$'';
-    };
-    settings = {
-      port = ports.proxy;
-      protocol = "tcp";
-      findtime = "1m";
-      maxretry = 10;
-      bantime = "10m";
-    };
-  };
 }
