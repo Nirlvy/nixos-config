@@ -249,7 +249,7 @@ NixOS 负责主机防火墙及按来源限制新建 TCP 连接。云安全组或
 | TCP 8443 | Caddy HTTPS 订阅，只使用 HTTP/1.1 和 HTTP/2 |
 | TCP/UDP 11010 | EasyTier 公共发现 |
 
-Fail2ban 分开保护 SSH 和 REALITY。同一来源在 1 分钟内出现 10 次 sing-box 明确记录的无效 REALITY 连接，便封禁该 IP 对 TCP 443 的访问 10 分钟。单次探测、单纯 SYN、目标站连接失败不触发这条封禁。HY2 缺少可靠的认证失败来源日志，UDP 443 不参与封禁。共用公网 IP 的设备会一起受影响。用 `sudo fail2ban-client status vps-reality` 查看，修正客户端配置后可用 `sudo fail2ban-client set vps-reality unbanip 来源IP` 提前解封。
+Fail2ban 仅保护 SSH。同一来源在 10 分钟内累计 5 次符合规则的登录失败后，封禁该来源访问 TCP 22 一小时。使用 `sudo fail2ban-client status sshd` 查看。REALITY 握手失败不会触发 IP 封禁。TCP 443 和 8443 仍共用 nftables 的新建连接限制，每个来源每秒 60 个 SYN，允许突发 120 个，超限时丢弃多余的 SYN。
 
 EasyTier 保持独立，无公共入网口令。客户端用自己的网络名和密钥，将 VPS 加为公共 peer。空中继白名单、允许发现 RPC、`disable_relay_data = true`、禁用 TUN 和出口节点。RPC 仅在 127.0.0.1:15888 监听。打洞失败时没有业务数据中继。
 
@@ -267,11 +267,12 @@ Caddy 独占 ACME，关闭 TLS-ALPN-01 与 HTTP/3，签发失败不影响 REALIT
 
 | 策略组 | 默认行为 | 可选范围 |
 | --- | --- | --- |
-| `VPS` | 普通代理流量默认选 `VPS-AUTO` | 可手动选择订阅中的节点或 `DIRECT` |
-| `VPS-AUTO` | 每 300 秒按需探测 HTTPS 响应时间，超时 5 秒，容差 50 毫秒 | 只在原生 REALITY 和已就绪的 HY2 中选择 |
+| `VPS` | 普通代理流量默认选 `VPS-REALITY` | 可手动选择订阅中的节点或 `DIRECT` |
 | `AI` | 仅配置二级出口时出现，默认固定使用 `VPS-REALITY-ISP` | 可手动改为跟随 `VPS`，或指定原生 REALITY、已就绪的 HY2 |
 
-EasyTier、服务器地址、局域网和国内流量先匹配直连规则，其余 UDP 流量会被拒绝。代理目标限公网 IPv4 的 TCP 80/443，使用 HY2 传输时同样适用。HY2 就绪后刷新订阅即可在各组中使用。
+订阅不再定时测速或自动切换节点。升级后如客户端仍记着旧的自动组，刷新订阅并在 `VPS` 中手动选择节点。HY2 就绪后刷新订阅即可在各组中使用。
+
+EasyTier、服务器地址、局域网和国内流量先匹配直连规则，其余 UDP 流量会被拒绝。代理目标限公网 IPv4 的 TCP 80/443，使用 HY2 传输时同样适用。
 
 ### 海外 AI 分流
 
@@ -324,7 +325,7 @@ vps.dnsServer = "192.168.0.53";
 vps.upstreamFile = "/etc/vps/upstream.json";
 ```
 
-按[防失联更新](#已有-vps-的防失联更新)试运行。在客户端刷新原订阅，核对 `AI` 默认选中 `VPS-REALITY-ISP`，`VPS` 默认选中 `VPS-AUTO`。用连接日志确认分流，再分别核对两个出口 IP，验证后确认部署。
+按[防失联更新](#已有-vps-的防失联更新)试运行。在客户端刷新原订阅，核对 `AI` 默认选中 `VPS-REALITY-ISP`，`VPS` 默认选中 `VPS-REALITY`。用连接日志确认分流，再分别核对两个出口 IP，验证后确认部署。
 
 两个 REALITY 节点共用 TCP 443，按不同 UUID 分流。二级出口离线时该节点请求失败，不会自动改走原生出口。文件缺失或格式错误会阻止共享配置的 REALITY 服务启动。更换文件后运行 `sudo systemctl restart sing-box`。停用时先删除 `vps.upstreamFile` 设置并重建，刷新订阅后再移除凭据文件。勿把凭据写入 Nix、Git 或命令行参数。
 

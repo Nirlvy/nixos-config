@@ -44,17 +44,7 @@ let
       {
         name = "VPS";
         type = "select";
-        proxies = [ "VPS-AUTO" ] ++ nodes ++ [ "DIRECT" ];
-      }
-      {
-        name = "VPS-AUTO";
-        type = "url-test";
-        proxies = native;
-        url = "https://www.gstatic.com/generate_204";
-        interval = 300;
-        timeout = 5000;
-        tolerance = 50;
-        lazy = true;
+        proxies = nodes ++ [ "DIRECT" ];
       }
     ] ++ lib.optional upstream {
       name = "AI";

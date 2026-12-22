@@ -40,6 +40,8 @@ let
   '';
 in
 assert config.services.openssh.settings.PermitRootLogin == "no";
+assert config.services.fail2ban.enable && config.services.fail2ban.jails.sshd.settings.enabled;
+assert !(config.services.fail2ban.jails ? vps-reality);
 pkgs.runCommand "check-vps" {
   nativeBuildInputs = vps-init.path ++ vps-subscription.path ++ [ pkgs.mihomo ];
 } ''
@@ -95,17 +97,16 @@ pkgs.runCommand "check-vps" {
   mihomo -t -d "$site" -f "$site/config.yaml"
   mihomo -t -d "$site" -f "$site/hy2.yaml"
 
-  # Both subscription variants keep automatic probes on the native nodes.
+  # Both variants use manual selectors, with native REALITY first for VPS.
   for file in config hy2; do
     jq -e --arg file "$file" '
       (["VPS-REALITY"] + (if $file == "hy2" then ["VPS-HY2"] else [] end)) as $native |
       ."proxy-groups" as $g |
       (.rules | index("NETWORK,UDP,REJECT") // error("Missing UDP policy")) as $udp |
       .rules[$udp+1:-1] as $ai |
-      [$g[].name] == ["VPS","VPS-AUTO","AI"] and
-      $g[0].proxies == (["VPS-AUTO"] + [.proxies[].name] + ["DIRECT"]) and
-      $g[1].type == "url-test" and $g[1].proxies == $native and
-      $g[2].type == "select" and $g[2].proxies == (["VPS-REALITY-ISP","VPS"] + $native) and
+      [$g[].name] == ["VPS","AI"] and all($g[]; .type == "select") and
+      $g[0].proxies == ([.proxies[].name] + ["DIRECT"]) and $g[0].proxies[0] == "VPS-REALITY" and
+      $g[1].proxies == (["VPS-REALITY-ISP","VPS"] + $native) and
       .rules[-1] == "MATCH,VPS" and
       ($ai | length) == ($ai | unique | length) and
       all($ai[]; startswith("DOMAIN") and endswith(",AI") and (contains(":@") | not)) and
@@ -137,8 +138,9 @@ pkgs.runCommand "check-vps" {
   for file in config hy2; do
     mihomo -t -d "$site" -f "$site/$file.yaml"
     jq -e '
-      [."proxy-groups"[].name] == ["VPS","VPS-AUTO"] and
-      ."proxy-groups"[1].proxies == [.proxies[].name] and
+      ."proxy-groups" as $g |
+      [$g[].name] == ["VPS"] and $g[0].type == "select" and
+      $g[0].proxies == ([.proxies[].name] + ["DIRECT"]) and $g[0].proxies[0] == "VPS-REALITY" and
       all(.proxies[]; .name != "VPS-REALITY-ISP") and
       all(.rules[]; endswith(",AI") | not) and
       .rules[-2:] == ["NETWORK,UDP,REJECT","MATCH,VPS"]
