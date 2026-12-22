@@ -64,6 +64,20 @@ pkgs.runCommand "check-vps" {
   openssl req -x509 -newkey ed25519 -nodes -subj /CN=${ip} -addext subjectAltName=IP:${ip} \
     -keyout "$cert/${ip}.key" -out "$cert/${ip}.crt"
   ${server hy2}
+  # UDP must pass through the same destination checks as web TCP on both
+  # listeners, before the optional upstream route is applied.
+  jq -e '
+    .route.rules as $r |
+    $r[0] == {type:"logical",mode:"or",invert:true,action:"reject",rules:[
+      {network:"tcp",port:[80,443]}, {network:"udp"}
+    ]} and
+    $r[1] == {domain:"metadata.google.internal",action:"reject"} and
+    $r[2].action == "resolve" and $r[3].action == "reject" and
+    (["10.0.0.0/8","127.0.0.0/8","169.254.0.0/16","192.168.0.0/16","::/0"] - $r[3].ip_cidr) == []
+  ' run/sing-box/config.json
+  jq -e --slurpfile v run/sing-box/config.json '
+    .route.rules == $v[0].route.rules[:4]
+  ' run/vps-hysteria2/config.json
   # Only the external REALITY identity should resolve through the second exit.
   jq -e --slurpfile h run/vps-hysteria2/config.json '
     .inbounds[0].users[1].name as $user |
@@ -108,9 +122,10 @@ pkgs.runCommand "check-vps" {
       $g[0].proxies == ([.proxies[].name] + ["DIRECT"]) and $g[0].proxies[0] == "VPS-REALITY" and
       $g[1].proxies == (["VPS-REALITY-ISP","VPS"] + $native) and
       $provider.type == "inline" and $provider.behavior == "classical" and
-      all(.rules[:-4][]; (contains("NETWORK,UDP") or endswith(",REJECT")) | not) and
-      .rules[-4:] == ["AND,((NETWORK,UDP),(RULE-SET,vps-ai)),REJECT",
-                      "RULE-SET,vps-ai,AI","NETWORK,UDP,DIRECT","MATCH,VPS"] and
+      all(.proxies[]; .udp == true and (.type != "vless" or ."packet-encoding" == "xudp")) and
+      all(.rules[:-3][]; (contains("NETWORK,UDP") or endswith(",REJECT")) | not) and
+      .rules[-3:] == ["AND,((NETWORK,UDP),(RULE-SET,vps-ai)),REJECT",
+                      "RULE-SET,vps-ai,AI","MATCH,VPS"] and
       ($ai | length) == ($ai | unique | length) and
       all($ai[]; startswith("DOMAIN") and (split(",") | length) == 2 and (contains(":@") | not)) and
       (["openai.com","claude.ai","gemini.google.com","flow.google.com","aistudio.google.com",
@@ -146,8 +161,9 @@ pkgs.runCommand "check-vps" {
       $g[0].proxies == ([.proxies[].name] + ["DIRECT"]) and $g[0].proxies[0] == "VPS-REALITY" and
       all(.proxies[]; .name != "VPS-REALITY-ISP") and
       (has("rule-providers") | not) and
-      all(.rules[]; (endswith(",AI") or contains("vps-ai") or endswith(",REJECT")) | not) and
-      .rules[-2:] == ["NETWORK,UDP,DIRECT","MATCH,VPS"]
+      all(.proxies[]; .udp == true and (.type != "vless" or ."packet-encoding" == "xudp")) and
+      all(.rules[]; (endswith(",AI") or contains("vps-ai") or contains("NETWORK,UDP") or endswith(",REJECT")) | not) and
+      .rules[-1] == "MATCH,VPS"
     ' "$site/$file.yaml"
   done
 

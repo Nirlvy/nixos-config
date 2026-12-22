@@ -12,6 +12,8 @@ let
     type = "vless";
     port = vpsPorts.proxy;
     network = "tcp";
+    udp = true;
+    packet-encoding = "xudp";
     flow = "xtls-rprx-vision";
     tls = true;
     client-fingerprint = "chrome";
@@ -21,6 +23,7 @@ let
       name = "VPS-HY2";
       type = "hysteria2";
       port = vpsPorts.proxy;
+      udp = true;
       skip-cert-verify = false;
     };
   nodes = map (p: p.name) proxies;
@@ -65,11 +68,7 @@ let
       # Reject before consulting the selector, even when AI follows VPS/DIRECT.
       "AND,((NETWORK,UDP),(RULE-SET,vps-ai)),REJECT"
       "RULE-SET,vps-ai,AI"
-    ] ++ [
-      # The VPS only forwards TCP destinations, including over Hysteria2.
-      "NETWORK,UDP,DIRECT"
-      "MATCH,VPS"
-    ];
+    ] ++ [ "MATCH,VPS" ];
   };
   caddyfile = pkgs.writeText "vps-subscription.Caddyfile" ''
     {
