@@ -49,7 +49,7 @@ bash install.sh "root@$host" "$key" \
 
 模板包含 `flake.nix`、[`local.nix`](./template/local.nix)、[`install.sh`](./template/install.sh) 和 [`detect.py`](./template/detect.py)。管理机通过 Nix 获取锁定版本的 Python，原系统只需 Bash、常用 Linux 工具和支持 JSON 的 `ip`。私钥应放在部署目录外。
 
-脚本通过 SSH 只读检查原系统，在管理机从私钥提取公钥。它只替换 `local.nix` 的三个标记，保留用户名、主机名、备用公钥和其他手写设置。Nix 求值、磁盘和公钥检查通过后，在部署目录保存 `local.nix` 与 `flake.lock`。
+脚本通过 SSH 只读检查原系统，在管理机从私钥提取公钥。它只替换 `local.nix` 的三个标记，保留用户名、主机名、备用公钥和其他手写设置。Nix 求值、磁盘和[公钥检查](#登录与端口)通过后，在部署目录保存 `local.nix` 与 `flake.lock`。
 
 | 模板标记 | 自动填写的内容 | 需要核对的事项 |
 | --- | --- | --- |
@@ -221,6 +221,8 @@ nixos-rebuild test --flake /etc/nixos#vps
 
 在 `local.nix` 设置[管理员账号与公钥](./access.nix)。任一公钥都能以该账号登录并免密执行 `sudo`。SSH 只允许公钥登录，禁止 root 登录，保留 Fail2ban。以下示例适用于已有 NixOS 的主机，KVM 首次安装还需配置磁盘及网络。
 
+安装预览和系统构建都会用 `ssh-keygen` 逐条检查 `vps.authorizedKeys` 中的公钥，包括手填的备用公钥。遇到 `Invalid OpenSSH public key` 时，按提示的序号核对密钥，跳过空行和注释。把带 `...` 的示例整行替换为完整公钥。此检查只验证 OpenSSH 能否读取公钥，试运行时仍需用对应私钥另开 SSH 会话验证登录。
+
 ```nix
 {
   # vps.username = "nirlvy";
@@ -346,3 +348,23 @@ vps.upstreamFile = "/etc/vps/upstream.json";
 - 首次初始化前可写入 `/etc/vps/reality-peer`。已有节点会复用历史对端。节点文件 `vless-node.json` 和 `reality-private-key` 必须配套，损坏时从备份恢复，切勿删除目录来修复。恢复后重启 `vps-init` 和相关服务。
 - 如果仅 `subscription-token` 损坏，恢复为 root 所有、权限 0600，再重启 `vps-subscription`。检查地址及证书可用 `journalctl -b -u vps-address -u vps-subscription -u 'vps-hysteria2@*'`。
 - 保留 nftables 的 SYN 突发限制和 systemd 目的地址限制。锁定的 sing-box 1.14.3 没有 mihomo 按 REALITY 未认证回落流量单独限速的字段，迁移后这部分流量不再有原先的 32 KiB/s 限制。
+
+## 回归验收与未发布记录
+
+### 未发布
+
+- 2026-12-26 修复手填公钥无法被 OpenSSH 读取时仍能生成授权文件的问题。有效的安装密钥与无效的备用密钥并存时，预览应指出第 2 条错误，并保留原有 `local.nix` 和 `flake.lock`。已有主机直接构建系统也会执行同一检查。
+- 2026-12-26 将根目录的 `flake.nix`、`flake.lock` 和共用内存模块纳入 KVM 工作流的变更范围。这些文件会影响模板依赖和启动配置。
+
+本轮基于 `92257e0` 做本地回归。公钥构建检查、两种模板预检、串口单元生成、虚拟机测试求值和服务订阅检查通过。当前测试环境缺少可用的 KVM 权限，BIOS 和 UEFI 虚拟机的安装与启动仍待验证。
+
+### 验收入口
+
+在仓库根目录运行 [KVM 测试](../../ci/vps/test-kvm.sh)。`bash ci/vps/test-kvm.sh false` 验证 BIOS 默认账号、多把密钥、无效输入和取消安装，`bash ci/vps/test-kvm.sh true` 验证 UEFI 自定义账号和双栈预览。脚本使用模拟 SSH 和临时密钥，最后一步需要可用的 KVM 来安装并启动临时虚拟机。
+
+以下命令运行[服务与订阅检查](../../ci/vps/check.nix)，覆盖 SSH 封禁范围、订阅兼容性、手动选组，以及普通 UDP 和 AI 流量的分流规则。
+
+```bash
+nix build --no-write-lock-file --no-link --impure --expr \
+  'import ./ci/vps/check.nix { flake = builtins.getFlake (toString ./.); }'
+```
