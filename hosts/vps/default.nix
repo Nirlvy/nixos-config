@@ -3,6 +3,7 @@
   imports = [
     ./access.nix
     ./maintenance
+    ./qq-bot.nix
     ../../modules/base/memory.nix
     ../../modules/base/network/proxy/vps
     ../../modules/base/network/easytier/discovery.nix

@@ -37,6 +37,10 @@
   # Shared logins and Hugging Face downloads keep their ordinary routes.
   # vps.upstreamFile = "/etc/vps/upstream.json";
 
+  # Single-account QQ (AstrBot + NeroNet). Already imported by the VPS module.
+  # vps.qqBot.enable = true;
+  # vps.qqBot.useUpstream = false; # defaults to true when vps.upstreamFile is set
+
   # tty1 and ttyS0 log in as vps.username with passwordless sudo by default.
   # vps.consoleAutologin = false; # disable on shared provider consoles
 }

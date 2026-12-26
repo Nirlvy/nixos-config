@@ -6,6 +6,7 @@
   };
 
   flake.nixosModules = {
+    qq-bot = ../modules/services/qq-bot;
     vps = ./vps;
     vps-kvm.imports = [ inputs.disko.nixosModules.disko ./vps/kvm ];
   };

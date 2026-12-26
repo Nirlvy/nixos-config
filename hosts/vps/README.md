@@ -86,6 +86,10 @@ nix build --no-link .#nixosConfigurations.vps.config.system.build.toplevel
 | `vps.consoleAutologin` | KVM 默认开启。`tty1` 和 `ttyS0` 自动登录上述管理员，能打开控制台的人可免密执行 `sudo`。共享面板请设为 `false`。 |
 | `vps.dnsServer` | 可选，指定原生出口使用的[服务端 DNS](#可选服务端-dns)。 |
 | `vps.upstreamFile` | 可选，安装完成后按[二级出口](#可选二级出口)配置。设置路径会自动启用 AI 策略组和独立 DNS。 |
+| `vps.qqBot.enable` | 默认关闭。设置为 `true` 即可在 VPS 上启用[单账号 QQ 模块](../../modules/services/qq-bot/README.md)。首次使用还需初始化和扫码登录。 |
+| `vps.qqBot.useUpstream` | 启用 QQ 且设置了 `vps.upstreamFile` 时默认提供内部模型代理。设为 `false` 可单独关闭。 |
+
+已使用临时 QQ 模块的机器，先确认锁定的 `vps-config` 已包含新版模块。在同一份 `local.nix` 里移除 `imports` 中的 `./qq-bot`，保留 `vps.qqBot.enable = true;` 和其他配置。无需复制脚本、重新初始化或迁移账号目录。按[防失联更新](#已有-vps-的防失联更新)验证，确认前保留旧模块目录和配置备份。
 
 假设系统盘为 `/dev/vda` 且供应商支持 DHCP，下面的配置会创建用户 `nirlvy`，将主机命名为 `edge-01`。将公钥占位符替换为完整内容，删除用不到的行。
 
@@ -353,16 +357,17 @@ vps.upstreamFile = "/etc/vps/upstream.json";
 
 ### 未发布
 
+- 2026-12-26 新增独立的 `nixosModules.qq-bot`。通用 VPS 自动导入，沿用 `local.nix` 中的 `vps.qqBot` 开关。默认关闭，沿用已有数据目录和容器身份。基于 `58fdc80` 做本地对照，关闭时系统构建路径不变，开启时与原本地模块生成的 QQ 和网络服务单元一致。已验证模板开关和模拟初始化，未在运行中的机器上切换或登录。
 - 2026-12-26 修复手填公钥无法被 OpenSSH 读取时仍能生成授权文件的问题。有效的安装密钥与无效的备用密钥并存时，预览应指出第 2 条错误，并保留原有 `local.nix` 和 `flake.lock`。已有主机直接构建系统也会执行同一检查。
 - 2026-12-26 将根目录的 `flake.nix`、`flake.lock` 和共用内存模块纳入 KVM 工作流的变更范围。这些文件会影响模板依赖和启动配置。
 
-本轮基于 `92257e0` 做本地回归。公钥构建检查、两种模板预检、串口单元生成、虚拟机测试求值和服务订阅检查通过。当前测试环境缺少可用的 KVM 权限，BIOS 和 UEFI 虚拟机的安装与启动仍待验证。
+公钥修复基于 `92257e0` 做本地回归。公钥构建检查、两种模板预检、串口单元生成、虚拟机测试求值和服务订阅检查通过。当前测试环境缺少可用的 KVM 权限，BIOS 和 UEFI 虚拟机的安装与启动仍待验证。
 
 ### 验收入口
 
 在仓库根目录运行 [KVM 测试](../../ci/vps/test-kvm.sh)。`bash ci/vps/test-kvm.sh false` 验证 BIOS 默认账号、多把密钥、无效输入和取消安装，`bash ci/vps/test-kvm.sh true` 验证 UEFI 自定义账号和双栈预览。脚本使用模拟 SSH 和临时密钥，最后一步需要可用的 KVM 来安装并启动临时虚拟机。
 
-以下命令运行[服务与订阅检查](../../ci/vps/check.nix)，覆盖 SSH 封禁范围、订阅兼容性、手动选组，以及普通 UDP 和 AI 流量的分流规则。
+以下命令运行[服务与订阅检查](../../ci/vps/check.nix)，覆盖 SSH 封禁范围、订阅兼容性、手动选组，以及普通 UDP 和 AI 流量的分流规则。[QQ 模块检查](../../ci/vps/qq-bot.nix)同时验证独立导入、默认关闭、模型代理开关、回环端口和初始化条件。检查不登录 QQ。
 
 ```bash
 nix build --no-write-lock-file --no-link --impure --expr \
