@@ -46,7 +46,8 @@ prepare() {
 cp local.nix template
 export DISKS=$'/dev/vda\n/dev/zram0\n/dev/zram12'
 export V6="" ROUTES6="[]" MODE="unknown"
-if prepare; then echo "Accepted ambiguous network" >&2; exit 1; fi
+if prepare >reject.log 2>&1; then echo "Accepted ambiguous network" >&2; exit 1; fi
+grep -F 'unambiguous IPv4 mode' reject.log
 cmp template local.nix
 if [[ $efi == true ]]; then
   MODE=static
@@ -65,6 +66,15 @@ if [[ $efi == false ]]; then
   if prepare --authorized-key "$work/second" >reject.log 2>&1; then exit 1; fi
   grep -F 'Expected plain OpenSSH public keys' reject.log
   cmp template local.nix
+  # A valid installation key must not hide a broken hand-written backup key.
+  sed -i '/# @key@/a\    "ssh-ed25519 ... backup"' local.nix
+  cp local.nix invalid
+  cp flake.lock original.lock
+  if prepare >reject.log 2>&1; then echo "Accepted invalid backup key" >&2; exit 1; fi
+  grep -F 'Invalid OpenSSH public key in vps.authorizedKeys (entry 2)' reject.log
+  cmp invalid local.nix
+  cmp original.lock flake.lock
+  cp template local.nix
 fi
 prepare --authorized-key "$work/windows key.pub" --authorized-key "$work/spare.pub" \
   --authorized-key "$work/id.pub" --authorized-key "$work/second.pub"
@@ -121,6 +131,7 @@ nix eval --json .#nixosConfigurations.vps --apply '
   assert config.vps.username == "'"$username"'" && config.networking.hostName == "'"$hostname"'";
   assert admin.isNormalUser && admin.openssh.authorizedKeys.keys == config.vps.authorizedKeys;
   assert builtins.length config.vps.authorizedKeys == 3;
+  assert builtins.elem config.system.build.vpsAuthorizedKeysCheck config.system.checks;
   assert !(config.users.users ? vps);
   assert config.vps.consoleAutologin && config.services.getty.autologinUser == null;
   assert config.systemd.services."serial-getty@ttyS0".enable;

@@ -6,7 +6,8 @@
   # install.sh fills the three marked lines. Replace a marker to set it manually.
   # The installer derives the first public key from its identity. For additional
   # keys, repeat --authorized-key FILE.pub or add entries below. Keep private
-  # keys outside this directory.
+  # keys outside this directory. Replace the entire example key before
+  # uncommenting it. The preview and system build check each public key.
   vps.authorizedKeys = [
     # @key@
     # "ssh-ed25519 ... windows"

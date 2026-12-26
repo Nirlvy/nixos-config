@@ -4,8 +4,11 @@ on:
   workflow_dispatch:
   pull_request:
     paths:
+      - 'flake.nix'
+      - 'flake.lock'
       - 'hosts/vps/**'
       - 'hosts/default.nix'
+      - 'modules/base/memory.nix'
       - 'modules/base/network/proxy/vps/**'
       - 'modules/base/network/easytier/discovery.nix'
       - 'modules/base/network/easytier/network.nix'

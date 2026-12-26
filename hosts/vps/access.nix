@@ -1,7 +1,23 @@
-{ config, lib, ... }:
+{ config, lib, pkgs, ... }:
 let
   cfg = config.vps;
   admin = config.users.users.${cfg.username};
+  keys = lib.filter (key: builtins.match "[[:space:]]*(#.*)?" key == null) cfg.authorizedKeys;
+  # ssh-keygen succeeds on a mixed file if just one key is readable.
+  checkKeys = pkgs.runCommand "check-vps-authorized-keys" {
+    passAsFile = [ "entries" ];
+    entries = lib.concatLines keys;
+  } ''
+    index=0
+    while IFS= read -r key; do
+      index=$((index + 1))
+      if ! ${lib.getExe' pkgs.openssh "ssh-keygen"} -lf - <<< "$key" >/dev/null 2>&1; then
+        echo "Invalid OpenSSH public key in vps.authorizedKeys (entry $index)." >&2
+        exit 1
+      fi
+    done < "$entriesPath"
+    touch "$out"
+  '';
 in
 {
   options.vps = {
@@ -32,13 +48,17 @@ in
 
     assertions = [{
       assertion = config.services.openssh.enable && admin.isNormalUser
-        && lib.any (key: builtins.match "[[:space:]]*(#.*)?" key == null) cfg.authorizedKeys
+        && keys != [ ]
         && lib.all (key: builtins.elem key admin.openssh.authorizedKeys.keys) cfg.authorizedKeys;
       message = ''
         Enable SSH and set vps.authorizedKeys in local.nix.
         To keep the old vps account, also set vps.username = "vps".
       '';
     }];
+
+    # Run the same check before saving an installation preview and on every rebuild.
+    system.build.vpsAuthorizedKeysCheck = checkKeys;
+    system.checks = [ checkKeys ];
 
     services.openssh = {
       enable = true;

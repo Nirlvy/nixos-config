@@ -110,6 +110,7 @@ jq -e --slurpfile plan "$stage/plan" '
   [.keys[] | [scan("[^[:space:]]+")][0:2] | join(" ")] as $keys |
   ($plan[0].requested - $keys) == []
 ' <<<"$cfg" >/dev/null || die "Installer or additional key missing from vps.authorizedKeys. Check local.nix."
+nix build --no-link "$dir#nixosConfigurations.vps.config.system.build.vpsAuthorizedKeysCheck"
 
 # Save only an evaluated candidate. Preserve hand-written settings and avoid partial writes.
 save() {
