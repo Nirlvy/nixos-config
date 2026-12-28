@@ -42,6 +42,7 @@ in
 assert config.services.openssh.settings.PermitRootLogin == "no";
 assert config.services.fail2ban.enable && config.services.fail2ban.jails.sshd.settings.enabled;
 assert !(config.services.fail2ban.jails ? vps-reality);
+assert import ./qq-bot.nix { inherit flake system native; };
 pkgs.runCommand "check-vps" {
   nativeBuildInputs = vps-init.path ++ vps-subscription.path ++ [ pkgs.mihomo ];
 } ''
