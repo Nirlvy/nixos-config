@@ -357,7 +357,11 @@ vps.upstreamFile = "/etc/vps/upstream.json";
 
 ### 未发布
 
-- 2026-12-31 Google Play 更新分流。目标是让 `services.googleapis.cn` 跟随手动选择的 `VPS` 出口，保留其他国内站点、AI 和普通 UDP 的策略。已在订阅模板中将精确匹配置于国内直连规则前，并为普通版和 HY2 版、启用和关闭二级出口的组合补充回归检查。本地用模拟输入运行订阅的 jq 过滤器，覆盖 IPv4 和域名两种服务器地址，8 组均通过。旧模板、规则后置和扩大至整个 `googleapis.cn` 的用例均按预期失败。完整构建见 [cache 工作流](../../.github/workflows/cache.yml)。待部署并刷新订阅后，在规则模式下更新一个应用，核对该域名使用 `VPS`、下载有进度且国内站点仍直连。
+- 2026-12-31 Google Play 更新分流（[PR #399](https://github.com/Nirlvy/nixos-config/pull/399) 已合入 `main`，部署暂缓）。
+  - 目标为 `services.googleapis.cn` 跟随手动选择的 `VPS` 出口，保留其他国内站点、AI 和普通 UDP 的策略。
+  - 已在订阅模板中将精确匹配置于国内直连规则前，并为普通版和 HY2 版、启用和关闭二级出口的组合补充回归检查。
+  - 本地用模拟输入运行订阅的 jq 过滤器，覆盖 IPv4 和域名两种服务器地址，8 组均通过。旧模板、规则后置和扩大至整个 `googleapis.cn` 的用例均按预期失败。[服务及订阅检查](https://github.com/Nirlvy/nixos-config/actions/runs/52902681339)、[BIOS 和 UEFI 安装测试](https://github.com/Nirlvy/nixos-config/actions/runs/52902681366)及[合并后的主分支检查](https://github.com/Nirlvy/nixos-config/actions/runs/52903010617)均通过。
+  - 线上和真机验证待恢复部署后进行。先核对机器锁定的版本和登录配置，再更新服务端并刷新订阅。在规则模式下更新一个应用，核对该域名使用 `VPS`、下载有进度且国内站点仍直连。
 - 2026-12-26 新增独立的 `nixosModules.qq-bot`。通用 VPS 自动导入，沿用 `local.nix` 中的 `vps.qqBot` 开关。默认关闭，沿用已有数据目录和容器身份。基于 `58fdc80` 做本地对照，关闭时系统构建路径不变，开启时与原本地模块生成的 QQ 和网络服务单元一致。已验证模板开关和模拟初始化，未在运行中的机器上切换或登录。
 - 2026-12-26 修复手填公钥无法被 OpenSSH 读取时仍能生成授权文件的问题。有效的安装密钥与无效的备用密钥并存时，预览应指出第 2 条错误，并保留原有 `local.nix` 和 `flake.lock`。已有主机直接构建系统也会执行同一检查。
 - 2026-12-26 将根目录的 `flake.nix`、`flake.lock` 和共用内存模块纳入 KVM 工作流的变更范围。这些文件会影响模板依赖和启动配置。
