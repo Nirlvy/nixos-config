@@ -61,6 +61,7 @@ let
       "PROCESS-NAME,easytier-core,DIRECT"
       "IP-CIDR,${(import ../../easytier/network.nix).subnet},DIRECT,no-resolve"
       "GEOSITE,private,DIRECT"
+      "DOMAIN,services.googleapis.cn,VPS"
       "GEOSITE,cn,DIRECT"
       "GEOIP,private,DIRECT,no-resolve"
       "GEOIP,cn,DIRECT,no-resolve"
