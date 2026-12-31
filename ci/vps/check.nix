@@ -112,8 +112,20 @@ pkgs.runCommand "check-vps" {
   mihomo -t -d "$site" -f "$site/config.yaml"
   mihomo -t -d "$site" -f "$site/hy2.yaml"
 
+  # Google Play must use the selected VPS before either CN fallback.
+  check_play_route() {
+    jq -e '
+      .rules | "DOMAIN,services.googleapis.cn,VPS" as $play |
+      index($play) as $i |
+      $i != null and $i < index("GEOSITE,cn,DIRECT") and
+      $i < index("GEOIP,cn,DIRECT,no-resolve") and
+      map(select(contains("googleapis.cn"))) == [$play]
+    ' "$1"
+  }
+
   # Both variants use manual selectors, with native REALITY first for VPS.
   for file in config hy2; do
+    check_play_route "$site/$file.yaml"
     jq -e --arg file "$file" '
       (["VPS-REALITY"] + (if $file == "hy2" then ["VPS-HY2"] else [] end)) as $native |
       ."proxy-groups" as $g |
@@ -156,6 +168,7 @@ pkgs.runCommand "check-vps" {
   RUNTIME_DIRECTORY="$TMPDIR/run/vps-subscription" ${script native.config.systemd.services.vps-subscription}
   for file in config hy2; do
     mihomo -t -d "$site" -f "$site/$file.yaml"
+    check_play_route "$site/$file.yaml"
     jq -e '
       ."proxy-groups" as $g |
       [$g[].name] == ["VPS"] and $g[0].type == "select" and
